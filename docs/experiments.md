@@ -51,3 +51,29 @@ Trigger (set 20 Nov): Pictet KIDs (shaded tables) clearly worse, or misses tagge
 lost it". Result: 0 misses on the three Pictet dev KIDs in all 7 runs; 0 misses tagged
 "parser lost it". Trigger not met, so no fallback is built. To watch on the test set:
 Pictet TR Atlas uses the same shaded layout.
+
+## Step 2: retrieval baseline (1 Dec 2026)
+
+Run file: `results/retrieval/page_embeddinggemma_v1.json` (script `scripts/eval_retrieval.py`, commit `dbc3377`).
+Set-up: one chunk per page, 24 pages of the 8 dev KIDs, `embeddinggemma`, no fund filter, all pages ranked. 20 answerable dev questions; metric conventions in `src/kid_assistant/metrics.py`.
+
+| Metric | Value | 95% Wilson |
+|---|---|---|
+| hit@1 | 9/20 | 26 to 66% |
+| hit@5 | 17/20 | 64 to 95% |
+| MRR | 0.630 | |
+| recall@5 | 0.850 | |
+
+By how the fund is named (hit@1, hit@5): ISIN 0/5, 3/5; name 2/6, 5/6; short name 3/5, 5/5; none 4/4, 4/4.
+
+The 11 hit@1 misses, by the top-ranked page:
+- Wrong fund, named by ISIN: dev-001, 009, 013, 014 (4).
+- Wrong fund, share class or same provider: dev-005 (Gold I for P), dev-008 (Patrimoine for Investissement) (2).
+- Wrong fund, right topic: dev-011 (Invesco scenarios for iShares World) (1).
+- Right fund, page 1 instead of the answer page: dev-007, 012, 016 (3).
+- Right fund, costs page instead of scenarios page: dev-010 (1).
+
+Findings:
+1. 7 of 11 misses are the wrong fund, including all ISIN misses and 2 of the 3 hit@5 failures (dev-013, 014). No embedding model or chunker can fix these; fund detection with a metadata filter can. Consistent with the embedding comparison of 27 Nov and the five questions of 30 Nov.
+2. 3 misses are page 1 winning for the right fund (entity dominance: page 1 is the only page printing the fund's identity). dev-012's gold pages first appear at rank 9.
+3. With 20 questions the intervals are wide; chunker comparisons will be read question by question on the same 20, not from totals alone.
