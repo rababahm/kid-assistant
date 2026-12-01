@@ -1,0 +1,218 @@
+"""Score page retrieval on the answerable dev questions and write a run file.
+
+Usage: uv run python scripts/eval_retrieval.py --run <name> [--model <embedding model>]
+
+Dev only: there is no option to load test KIDs or test questions.
+"""
+
+import argparse
+import csv
+import hashlib
+import json
+import subprocess
+import sys
+from collections import defaultdict
+from datetime import UTC, datetime
+from math import sqrt
+from pathlib import Path
+
+import numpy as np
+import ollama
+import pdfplumber
+
+from kid_assistant.embed import DEFAULT_MODEL, embed
+from kid_assistant.metrics import dedupe, hit_at_k, recall_at_k, reciprocal_rank
+from kid_assistant.retrieve import top_k
+
+MANIFEST = Path("data/manifest.csv")
+QUESTIONS = Path("questions/dev.jsonl")
+RUNS = Path("results/retrieval")
+CHUNKER = "page"
+
+
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def load_questions(path: Path) -> list[dict]:
+    """Answerable dev questions only; stops if any line is not in the dev split."""
+    questions = [json.loads(line) for line in path.read_text().splitlines() if line]
+    not_dev = [q["id"] for q in questions if q["split"] != "dev"]
+    if not_dev:
+        sys.exit(f"{path} has non-dev questions: {not_dev}")
+    return [q for q in questions if q["answerable"]]
+
+
+def page_chunks(manifest: Path) -> list[dict]:
+    """One chunk per page of each dev KID, hash-checked against the manifest."""
+    with open(manifest, newline="") as f:
+        rows = [r for r in csv.DictReader(f) if r["split"] == "dev"]
+    chunks = []
+    for row in rows:
+        pdf_path = Path("data/raw") / f"{row['kid_id']}.pdf"
+        if sha256(pdf_path) != row["sha256"]:
+            sys.exit(f"{pdf_path} does not match the manifest sha256")
+        with pdfplumber.open(pdf_path) as pdf:
+            for number, page in enumerate(pdf.pages, start=1):
+                text = page.extract_text(x_tolerance=2) or ""
+                chunks.append({"kid_id": row["kid_id"], "page": number, "text": text})
+    return chunks
+
+
+def gold_of(question: dict) -> list[tuple[str, int]]:
+    return [(e["kid_id"], e["page"]) for e in question["evidence"]]
+
+
+def check_gold_exists(questions: list[dict], chunks: list[dict]) -> None:
+    """Stop if a gold page is missing from the chunks: it could never be retrieved."""
+    available = {(c["kid_id"], c["page"]) for c in chunks}
+    missing = {
+        q["id"]: [g for g in gold_of(q) if g not in available]
+        for q in questions
+        if any(g not in available for g in gold_of(q))
+    }
+    if missing:
+        sys.exit(f"gold pages not among the chunks: {missing}")
+
+
+def score(
+    questions: list[dict],
+    chunks: list[dict],
+    doc_matrix: np.ndarray,
+    query_matrix: np.ndarray,
+) -> list[dict]:
+    """Rank every chunk for every question and compute the metrics per question."""
+    results = []
+    for question, query in zip(questions, query_matrix, strict=True):
+        idx, _ = top_k(query, doc_matrix, k=len(chunks))
+        ranked = [(chunks[i]["kid_id"], chunks[i]["page"]) for i in idx]
+        gold = gold_of(question)
+        match = question.get("evidence_match", "each_kid")
+        results.append(
+            {
+                "id": question["id"],
+                "type": question["type"],
+                "fund_named_by": question["fund_named_by"],
+                "hit@1": hit_at_k(ranked, gold, 1, match),
+                "hit@5": hit_at_k(ranked, gold, 5, match),
+                "rr": reciprocal_rank(ranked, gold, match),
+                "recall@5": recall_at_k(ranked, gold, 5, match),
+                "top5": dedupe(ranked)[:5],
+            }
+        )
+    return results
+
+
+def wilson(successes: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    """95% Wilson score interval for a proportion."""
+    p = successes / n
+    centre = (p + z**2 / (2 * n)) / (1 + z**2 / n)
+    half = z * sqrt(p * (1 - p) / n + z**2 / (4 * n**2)) / (1 + z**2 / n)
+    return centre - half, centre + half
+
+
+def summarise(results: list[dict]) -> dict:
+    n = len(results)
+    summary = {"n": n}
+    for key in ("hit@1", "hit@5"):
+        count = sum(r[key] for r in results)
+        low, high = wilson(count, n)
+        summary[key] = {"count": count, "rate": count / n, "wilson95": [low, high]}
+    summary["mrr"] = sum(r["rr"] for r in results) / n
+    summary["recall@5"] = sum(r["recall@5"] for r in results) / n
+    groups = defaultdict(list)
+    for r in results:
+        groups[r["fund_named_by"]].append(r)
+    summary["by_fund_named_by"] = {
+        name: {
+            "n": len(rs),
+            "hit@1": sum(r["hit@1"] for r in rs),
+            "hit@5": sum(r["hit@5"] for r in rs),
+        }
+        for name, rs in sorted(groups.items())
+    }
+    return summary
+
+
+def model_digest(model: str) -> str:
+    for m in ollama.list().models:
+        if m.model in (model, f"{model}:latest"):
+            return m.digest
+    sys.exit(f"model {model!r} not found by ollama list")
+
+
+def git_state() -> dict:
+    commit = subprocess.run(
+        ["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True
+    ).stdout.strip()
+    dirty = subprocess.run(
+        ["git", "status", "--porcelain"], capture_output=True, text=True, check=True
+    ).stdout.strip()
+    return {"commit": commit, "dirty": bool(dirty)}
+
+
+def print_report(results: list[dict], summary: dict) -> None:
+    for r in results:
+        top1 = "{} p{}".format(*r["top5"][0])
+        print(
+            f"{r['id']}  {r['fund_named_by']:<10} hit@1 {int(r['hit@1'])}  "
+            f"hit@5 {int(r['hit@5'])}  rr {r['rr']:.2f}  top1 {top1}"
+        )
+    n = summary["n"]
+    for key in ("hit@1", "hit@5"):
+        s = summary[key]
+        low, high = s["wilson95"]
+        print(f"{key}: {s['count']}/{n}  (95% Wilson {low:.0%} to {high:.0%})")
+    print(f"MRR: {summary['mrr']:.3f}   recall@5: {summary['recall@5']:.3f}")
+    for name, g in summary["by_fund_named_by"].items():
+        print(
+            f"  named by {name:<10} n={g['n']}  hit@1 {g['hit@1']}  hit@5 {g['hit@5']}"
+        )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--run", required=True, help="name of the run file")
+    parser.add_argument("--model", default=DEFAULT_MODEL, help="embedding model")
+    args = parser.parse_args()
+
+    run_path = RUNS / f"{args.run}.json"
+    if run_path.exists():
+        sys.exit(f"{run_path} exists; choose a new run name")
+    git = git_state()
+    if git["dirty"]:
+        print("warning: uncommitted changes; the run file records dirty=true")
+
+    questions = load_questions(QUESTIONS)
+    chunks = page_chunks(MANIFEST)
+    check_gold_exists(questions, chunks)
+    digest = model_digest(args.model)
+
+    doc_matrix = embed([c["text"] for c in chunks], "document", model=args.model)
+    query_matrix = embed([q["question"] for q in questions], "query", model=args.model)
+    results = score(questions, chunks, doc_matrix, query_matrix)
+    summary = summarise(results)
+    print_report(results, summary)
+
+    RUNS.mkdir(parents=True, exist_ok=True)
+    run = {
+        "run": args.run,
+        "date": datetime.now(UTC).isoformat(timespec="seconds"),
+        "git": git,
+        "config": {
+            "embedding_model": args.model,
+            "model_digest": digest,
+            "chunker": CHUNKER,
+            "n_chunks": len(chunks),
+            "questions_sha256": sha256(QUESTIONS),
+            "manifest_sha256": sha256(MANIFEST),
+        },
+        "summary": summary,
+        "results": results,
+    }
+    run_path.write_text(json.dumps(run, indent=2) + "\n")
+    print(f"wrote {run_path}")
+
+
+if __name__ == "__main__":
+    main()
