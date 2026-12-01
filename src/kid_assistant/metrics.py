@@ -69,3 +69,33 @@ def hit_at_k(
     if k < 1:
         raise ValueError(f"k must be at least 1, got {k}")
     return covered(dedupe(ranked)[:k], gold, match)
+
+
+def reciprocal_rank(
+    ranked: Sequence[Page], gold: Iterable[Page], match: str = "each_kid"
+) -> float:
+    """1 / the distinct-page rank at which the gold is first covered; 0.0 if never."""
+    gold = list(gold)
+    pages = dedupe(ranked)
+    if not covered(pages, gold, match):  # also validates gold and match
+        return 0.0
+    for rank in range(1, len(pages) + 1):
+        if covered(pages[:rank], gold, match):
+            return 1.0 / rank
+    raise AssertionError("unreachable: the full list covers the gold")
+
+
+def recall_at_k(
+    ranked: Sequence[Page], gold: Iterable[Page], k: int, match: str = "each_kid"
+) -> float:
+    """Fraction of required kid_ids covered by the first k distinct pages."""
+    if k < 1:
+        raise ValueError(f"k must be at least 1, got {k}")
+    gold = list(gold)
+    top = dedupe(ranked)[:k]
+    hit = covered(top, gold, match)  # also validates gold and match
+    if match == "any":
+        return float(hit)
+    kids = {kid for kid, _ in gold}
+    found = sum(covered(top, [g for g in gold if g[0] == kid]) for kid in kids)
+    return found / len(kids)
