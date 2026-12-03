@@ -77,3 +77,33 @@ Findings:
 1. 7 of 11 misses are the wrong fund, including all ISIN misses and 2 of the 3 hit@5 failures (dev-013, 014). No embedding model or chunker can fix these; fund detection with a metadata filter can. Consistent with the embedding comparison of 27 Nov and the five questions of 30 Nov.
 2. 3 misses are page 1 winning for the right fund (entity dominance: page 1 is the only page printing the fund's identity). dev-012's gold pages first appear at rank 9.
 3. With 20 questions the intervals are wide; chunker comparisons will be read question by question on the same 20, not from totals alone.
+
+## Step 2: chunkers, first comparison (3 Dec 2026)
+
+**Chunkers** (`src/kid_assistant/chunk.py`, tests in `tests/test_chunk.py`):
+- `page`: one chunk per page (the baseline).
+- `section`: split at the nine mandated KID headings, matched at the start of a line from a fixed list in regulation order. A heading starts a new section only if it comes later in the order than the current one, so headings repeated inside tables (Pictet's "WHAT ARE THE COSTS?" column header on p3) are ignored. All nine headings found, in order, on all 8 dev KIDs (in-sample: the markers were written while looking at these KIDs).
+- `fixed`: whole lines packed up to 800 characters, overlap up to 200, never across a page; labelled with the section of the first line.
+
+**Chunk format across page breaks: split at the break, same section key (option C).** Counted first: 6 of 16 page breaks on the dev KIDs fall inside a section (costs on 5 KIDs, risks on Invesco). Rejected: one chunk citing the first page (wrong page for facts on the next page); one chunk with two pages (one ranked item would cover two pages, so chunkers could no longer be compared on the same metric). Cost of C: the second half of a split section loses its heading; the context header is meant to repair that and is measured in the grid. Fallback: if section chunks with the header lose to page chunks on cost questions, revisit in week 5.
+
+**Regression:** moving page loading into `chunk.py` and adding `--chunker` and `--header` reproduced the baseline exactly three times (run files `page_embeddinggemma_v1_refactor`, `_refactor2`, `_refactor3`: identical summary and per-question results).
+
+**Runs** (embeddinggemma, no header, 20 answerable dev questions). No predictions were written before these runs.
+
+| Chunker | Chunks | hit@1 | hit@5 | MRR | Gained vs page | Lost vs page |
+|---|---|---|---|---|---|---|
+| page | 24 | 9/20 | 17/20 | 0.630 | | |
+| section | 78 | 9/20 | 17/20 | 0.622 | dev-010 | dev-002 |
+| fixed | 194 | 10/20 | 17/20 | 0.663 | dev-001, 008, 010 | dev-002, 006 |
+
+**Findings**
+1. Chunking is not the lever on this set: paired differences are 1 against 1 (section) and 3 against 2 (fixed), within noise at n = 20.
+2. One real chunking effect: dev-010 (scenarios) is found once scenarios and costs are separate chunks.
+3. dev-002 with section chunks: Carmignac Patrimoine's costs table on p3 is a bare table (no heading, no fund name), and page 1 wins. This is option C's measured cost.
+4. Wrong-fund misses are reshuffled, not fixed: near-duplicate chunks of sibling funds score almost equally (fixed: Gold P now beats Gold I on dev-006).
+5. No chunker fixes the page-1 pull (dev-007, 012, 016); dev-012, 013, 014 miss the top 5 in all three. Cause: the fund's name and ISIN are printed only in the product section on page 1, so the identifier part of the question can only match that chunk. Re-chunking concentrates the identifier, it does not move it. Fixes: the context header (copy the identity onto every chunk) or the fund filter (select the fund first, embed the question without the identifier).
+
+**Prediction for the header runs (written 3 Dec, before running):** dev-007 will not be fixed by section chunks with the header.
+
+**Decision:** none yet. Embedding model and chunker are chosen from the grid with the header (Friday).
