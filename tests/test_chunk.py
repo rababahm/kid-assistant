@@ -2,7 +2,16 @@ from pathlib import Path
 
 import pytest
 
-from kid_assistant.chunk import SECTIONS, fixed_chunks, load_kids, section_chunks
+from kid_assistant.chunk import (
+    CHUNKERS,
+    SECTIONS,
+    TITLES,
+    chunk_kids,
+    fixed_chunks,
+    load_kids,
+    section_chunks,
+    with_header,
+)
 
 KEYS = [key for key, _ in SECTIONS]
 
@@ -223,3 +232,61 @@ def test_fixed_chunks_lose_no_line_in_dev_kids():
             assert found == expected, (kid["meta"]["kid_id"], page)
         for c in chunks:
             assert len(c["text"]) <= 800 or "\n" not in c["text"]
+
+
+def make_meta_kid(*pages: str) -> dict:
+    meta = {
+        "kid_id": "fake",
+        "isin": "LU0000000001",
+        "fund": "Fake Fund",
+        "share_class": "A EUR",
+        "provider": "Fake AM",
+        "language": "en",
+    }
+    return {"meta": meta, "pages": list(pages)}
+
+
+@pytest.mark.parametrize("chunker", sorted(CHUNKERS))
+def test_chunk_kids_adds_metadata_to_every_chunk(chunker):
+    kid = make_meta_kid("Purpose\nText.\nWhat are the costs?\nCosts.", "More costs.")
+
+    chunks = chunk_kids([kid], chunker)
+
+    assert chunks
+    for c in chunks:
+        assert c["isin"] == "LU0000000001"
+        assert c["fund"] == "Fake Fund"
+        assert c["provider"] == "Fake AM"
+        assert c["language"] == "en"
+        assert c["kid_id"] == "fake"
+        assert c["page"] >= 1
+        assert c["section"] is None if chunker == "page" else c["section"] in KEYS
+
+
+def test_chunk_kids_rejects_unknown_chunker():
+    with pytest.raises(ValueError, match="unknown chunker"):
+        chunk_kids([make_meta_kid("Purpose")], "sentence")
+
+
+def test_with_header_puts_fund_isin_and_section_first():
+    chunk = chunk_kids([make_meta_kid("What are the costs?\nCosts.")], "section")[0]
+
+    text = with_header(chunk)
+
+    assert text == (
+        "Fund: Fake Fund A EUR | ISIN: LU0000000001 | Section: What are the costs?\n"
+        "What are the costs?\nCosts."
+    )
+    assert chunk["text"] == "What are the costs?\nCosts."
+
+
+def test_with_header_omits_section_for_page_chunks():
+    chunk = chunk_kids([make_meta_kid("Some text.")], "page")[0]
+
+    assert (
+        with_header(chunk) == "Fund: Fake Fund A EUR | ISIN: LU0000000001\nSome text."
+    )
+
+
+def test_titles_cover_every_section_in_order():
+    assert list(TITLES) == KEYS

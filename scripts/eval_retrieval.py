@@ -1,6 +1,7 @@
-"""Score page retrieval on the answerable dev questions and write a run file.
+"""Score retrieval on the answerable dev questions and write a run file.
 
-Usage: uv run python scripts/eval_retrieval.py --run <name> [--model <embedding model>]
+Usage: uv run python scripts/eval_retrieval.py --run <name>
+       [--model <embedding model>] [--chunker page|section|fixed] [--header]
 
 Dev only: there is no option to load test KIDs or test questions.
 """
@@ -17,7 +18,15 @@ from pathlib import Path
 import numpy as np
 import ollama
 
-from kid_assistant.chunk import load_kids, page_chunks, sha256
+from kid_assistant.chunk import (
+    CHUNKERS,
+    FIXED_OVERLAP,
+    FIXED_SIZE,
+    chunk_kids,
+    load_kids,
+    sha256,
+    with_header,
+)
 from kid_assistant.embed import DEFAULT_MODEL, embed
 from kid_assistant.metrics import dedupe, hit_at_k, recall_at_k, reciprocal_rank
 from kid_assistant.retrieve import top_k
@@ -25,7 +34,6 @@ from kid_assistant.retrieve import top_k
 MANIFEST = Path("data/manifest.csv")
 QUESTIONS = Path("questions/dev.jsonl")
 RUNS = Path("results/retrieval")
-CHUNKER = "page"
 
 
 def load_questions(path: Path) -> list[dict]:
@@ -152,6 +160,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--run", required=True, help="name of the run file")
     parser.add_argument("--model", default=DEFAULT_MODEL, help="embedding model")
+    parser.add_argument("--chunker", choices=sorted(CHUNKERS), default="page")
+    parser.add_argument(
+        "--header", action="store_true", help="embed fund, ISIN, section before text"
+    )
     args = parser.parse_args()
 
     run_path = RUNS / f"{args.run}.json"
@@ -162,30 +174,36 @@ def main() -> None:
         print("warning: uncommitted changes; the run file records dirty=true")
 
     questions = load_questions(QUESTIONS)
-    kids = load_kids(MANIFEST)
-    chunks = [c for kid in kids for c in page_chunks(kid)]
+    chunks = chunk_kids(load_kids(MANIFEST), args.chunker)
     check_gold_exists(questions, chunks)
     digest = model_digest(args.model)
 
-    doc_matrix = embed([c["text"] for c in chunks], "document", model=args.model)
+    texts = [with_header(c) if args.header else c["text"] for c in chunks]
+    doc_matrix = embed(texts, "document", model=args.model)
     query_matrix = embed([q["question"] for q in questions], "query", model=args.model)
     results = score(questions, chunks, doc_matrix, query_matrix)
     summary = summarise(results)
+    print(f"chunker {args.chunker}, header {args.header}, {len(chunks)} chunks")
     print_report(results, summary)
 
     RUNS.mkdir(parents=True, exist_ok=True)
+    config = {
+        "embedding_model": args.model,
+        "model_digest": digest,
+        "chunker": args.chunker,
+        "header": args.header,
+        "n_chunks": len(chunks),
+        "questions_sha256": sha256(QUESTIONS),
+        "manifest_sha256": sha256(MANIFEST),
+    }
+    if args.chunker == "fixed":
+        config["fixed_size"] = FIXED_SIZE
+        config["fixed_overlap"] = FIXED_OVERLAP
     run = {
         "run": args.run,
         "date": datetime.now(UTC).isoformat(timespec="seconds"),
         "git": git,
-        "config": {
-            "embedding_model": args.model,
-            "model_digest": digest,
-            "chunker": CHUNKER,
-            "n_chunks": len(chunks),
-            "questions_sha256": sha256(QUESTIONS),
-            "manifest_sha256": sha256(MANIFEST),
-        },
+        "config": config,
         "summary": summary,
         "results": results,
     }
