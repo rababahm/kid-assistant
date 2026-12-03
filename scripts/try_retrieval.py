@@ -1,12 +1,12 @@
 """Run five free-form questions through the page retriever and print the top 5."""
 
-import csv
 from pathlib import Path
 
-import pdfplumber
-
+from kid_assistant.chunk import page_chunks
 from kid_assistant.embed import embed
 from kid_assistant.retrieve import top_k
+
+MANIFEST = Path("data/manifest.csv")
 
 QUESTIONS = [
     (
@@ -37,21 +37,8 @@ QUESTIONS = [
 ]
 
 
-def dev_pages() -> list[dict]:
-    with open("data/manifest.csv", newline="") as f:
-        rows = [r for r in csv.DictReader(f) if r["split"] == "dev"]
-    chunks = []
-    for row in rows:
-        pdf_path = Path("data/raw") / f"{row['kid_id']}.pdf"
-        with pdfplumber.open(pdf_path) as pdf:
-            for number, page in enumerate(pdf.pages, start=1):
-                text = page.extract_text(x_tolerance=2) or ""
-                chunks.append({"kid_id": row["kid_id"], "page": number, "text": text})
-    return chunks
-
-
 def main() -> None:
-    chunks = dev_pages()
+    chunks = page_chunks(MANIFEST)
     matrix = embed([c["text"] for c in chunks], "document")
     print(f"{len(chunks)} pages, matrix {matrix.shape}")
     for question, gold_kid, gold_pages in QUESTIONS:
