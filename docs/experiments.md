@@ -104,6 +104,8 @@ Findings:
 4. Wrong-fund misses are reshuffled, not fixed: near-duplicate chunks of sibling funds score almost equally (fixed: Gold P now beats Gold I on dev-006).
 5. No chunker fixes the page-1 pull (dev-007, 012, 016); dev-012, 013, 014 miss the top 5 in all three. Cause: the fund's name and ISIN are printed only in the product section on page 1, so the identifier part of the question can only match that chunk. Re-chunking concentrates the identifier, it does not move it. Fixes: the context header (copy the identity onto every chunk) or the fund filter (select the fund first, embed the question without the identifier).
 
-**Prediction for the header runs (written 3 Dec, before running):** dev-007 will not be fixed by section chunks with the header.
+**Predictions for the header runs (written 3 Dec, before running):**
+- dev-007 (Gold P, named by ISIN) will not be fixed at hit@1, but its top 1 changes from Gold P's product chunk to the answer section of Gold P or Gold I: the page-1 pull goes, the share-class confusion stays.
+- dev-016 (Pictet money market, no sibling share class in dev) will be fixed.
 
 **Decision:** none yet. Embedding model and chunker are chosen from the grid with the header (Friday).
