@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 import ollama
 
-from kid_assistant.chunk import page_chunks, sha256
+from kid_assistant.chunk import load_kids, page_chunks, sha256
 from kid_assistant.embed import DEFAULT_MODEL, embed
 from kid_assistant.metrics import dedupe, hit_at_k, recall_at_k, reciprocal_rank
 from kid_assistant.retrieve import top_k
@@ -162,7 +162,8 @@ def main() -> None:
         print("warning: uncommitted changes; the run file records dirty=true")
 
     questions = load_questions(QUESTIONS)
-    chunks = page_chunks(MANIFEST)
+    kids = load_kids(MANIFEST)
+    chunks = [c for kid in kids for c in page_chunks(kid)]
     check_gold_exists(questions, chunks)
     digest = model_digest(args.model)
 

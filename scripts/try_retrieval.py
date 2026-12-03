@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from kid_assistant.chunk import page_chunks
+from kid_assistant.chunk import load_kids, page_chunks
 from kid_assistant.embed import embed
 from kid_assistant.retrieve import top_k
 
@@ -38,7 +38,7 @@ QUESTIONS = [
 
 
 def main() -> None:
-    chunks = page_chunks(MANIFEST)
+    chunks = [c for kid in load_kids(MANIFEST) for c in page_chunks(kid)]
     matrix = embed([c["text"] for c in chunks], "document")
     print(f"{len(chunks)} pages, matrix {matrix.shape}")
     for question, gold_kid, gold_pages in QUESTIONS:
