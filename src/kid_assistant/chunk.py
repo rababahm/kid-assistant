@@ -97,3 +97,65 @@ def section_chunks(kid: dict) -> list[dict]:
             lines.append(line)
         emit(lines, page, current)
     return chunks
+
+
+def _joined_length(window: list[tuple[str, str]]) -> int:
+    """Length of the window's lines joined with newlines."""
+    return sum(len(line) for line, _ in window) + max(len(window) - 1, 0)
+
+
+def _pack(
+    labelled: list[tuple[str, str]], size: int, overlap: int
+) -> list[list[tuple[str, str]]]:
+    """Split one page's (line, section) pairs into overlapping windows of whole lines."""
+    windows = []
+    window = []
+    for item in labelled:
+        if window and _joined_length(window + [item]) > size:
+            windows.append(window)
+            tail = []
+            for prev in reversed(window):
+                if _joined_length([prev] + tail) > overlap:
+                    break
+                tail.insert(0, prev)
+            window = tail if _joined_length(tail + [item]) <= size else []
+        window.append(item)
+    if window:
+        windows.append(window)
+    return windows
+
+
+def fixed_chunks(kid: dict, size: int = 800, overlap: int = 200) -> list[dict]:
+    """Chunks of whole lines, at most `size` characters, within one page.
+
+    Each chunk repeats the last lines of the previous one, up to `overlap`
+    characters. A line longer than `size` is kept whole as its own chunk. The
+    section is that of the chunk's first line, by the same order rule as
+    section_chunks.
+    """
+    if size <= 0:
+        raise ValueError(f"size must be positive, got {size}")
+    if not 0 <= overlap < size:
+        raise ValueError(f"overlap must be at least 0 and below size, got {overlap}")
+    kid_id = kid["meta"]["kid_id"]
+    chunks = []
+    current = 0
+    for page, page_text in enumerate(kid["pages"], start=1):
+        labelled = []
+        for line in page_text.splitlines():
+            i = heading_index(line)
+            if i is not None and i > current:
+                current = i
+            labelled.append((line, SECTIONS[current][0]))
+        for window in _pack(labelled, size, overlap):
+            text = "\n".join(line for line, _ in window)
+            if text.strip():
+                chunks.append(
+                    {
+                        "kid_id": kid_id,
+                        "page": page,
+                        "section": window[0][1],
+                        "text": text,
+                    }
+                )
+    return chunks
