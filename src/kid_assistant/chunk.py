@@ -24,6 +24,10 @@ SECTIONS = [
 PATTERNS = [re.compile(pattern, re.IGNORECASE) for _, pattern in SECTIONS]
 
 
+FIXED_SIZE = 800
+FIXED_OVERLAP = 200
+
+
 def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -125,7 +129,9 @@ def _pack(
     return windows
 
 
-def fixed_chunks(kid: dict, size: int = 800, overlap: int = 200) -> list[dict]:
+def fixed_chunks(
+    kid: dict, size: int = FIXED_SIZE, overlap: int = FIXED_OVERLAP
+) -> list[dict]:
     """Chunks of whole lines, at most `size` characters, within one page.
 
     Each chunk repeats the last lines of the previous one, up to `overlap`
@@ -160,9 +166,6 @@ def fixed_chunks(kid: dict, size: int = 800, overlap: int = 200) -> list[dict]:
                 )
     return chunks
 
-
-FIXED_SIZE = 800
-FIXED_OVERLAP = 200
 
 CHUNKERS = {"page": page_chunks, "section": section_chunks, "fixed": fixed_chunks}
 META_FIELDS = ("isin", "fund", "share_class", "provider", "language")
