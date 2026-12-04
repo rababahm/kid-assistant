@@ -109,3 +109,40 @@ Findings:
 - dev-016 (Pictet money market, no sibling share class in dev) will be fixed.
 
 **Decision:** none yet. Embedding model and chunker are chosen from the grid with the header (Friday).
+
+
+## Step 2: Chroma against NumPy (4 Dec 2026)
+
+Chroma 1.5.9, cosine space, embeddinggemma, no header, 24 dev questions
+(answerable and unanswerable: agreement needs no gold), chunkers page,
+section, fixed. Same query and document vectors for both methods.
+
+**Rule (written before the run).** For each question and chunker, map each
+method's chunk ranking to (kid_id, page), remove duplicate pages keeping the
+first, take the first 5 distinct pages. Identical lists: agree. A difference
+that swaps two pages whose scores differ by less than 1e-5: tie swap
+(allowed). Page scores must also match within 1e-5 (Chroma stores float32;
+seen 1e-6 on 4 Dec). Anything else: unexplained, read case by case.
+
+**Prediction (written before the run).** Page chunks 24/24 identical (no
+identical pages across funds). Section and fixed chunks: 0 to 2 tie swaps
+each, from text identical in Gold I and Gold P (identical vectors, exact
+ties; NumPy keeps index order, Chroma has no tie rule). Unexplained: 0 (at
+most 194 chunks, HNSW ef_search 100).
+
+**Result.** `scripts/check_chroma.py`, exit 0: page 24/24 identical
+(24 chunks), section 24/24 (78 chunks), fixed 24/24 (194 chunks). No tie
+swap, nothing unexplained. Either no exact tie reached a top 5, or Chroma
+orders exact ties by insertion; not documented, so the tolerance rule stays.
+Chroma is a drop-in replacement for NumPy `top_k` on this set; from here the
+grid can run on either.
+
+Facts about Chroma 1.5.9 found by hand (`kid-scratch/chroma_first.py`):
+scores match NumPy to about 1e-6 (float32 storage); `None` metadata is
+rejected with a TypeError that does not name the key (index.py drops None
+keys); `add` with existing ids is ignored silently (rebuild = delete and
+recreate; `upsert` would leave orphans); a filter removes candidates but never
+changes scores; `n_results` larger than the matches returns what exists; a
+misspelt metadata key returns zero results with no error (one `isin_filter`
+function, warning on an empty result); `get` is flat, has no distances, and
+its order is not guaranteed; `:` is not allowed in a collection name.
