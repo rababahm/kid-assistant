@@ -72,7 +72,7 @@ llama3.2:3b missed entry and exit costs on every KID.
 - Sample: 6 KIDs, one run each, dev set only. These numbers are for choosing,
   not for reporting.
 
-## 3. Embedding model (provisional, 27 Nov 2026; to confirm in week 3)
+## 3. Embedding model: embeddinggemma (provisional 27 Nov 2026; confirmed 4 Dec 2026)
 
 Script: `scripts/compare_embeddings.py`. 24 passages (the 3 pages of each of the 8 dev KIDs),
 10 single-fact questions built from the gold files (fund name and gold pages taken from
@@ -102,3 +102,43 @@ on C (10 vs 8) is within noise at 10 questions.
 **Limits:** 10 templated questions, whole pages rather than chunks, B assumes the fund is
 detected correctly. Confirm on the week 3 retrieval set (20 answerable dev questions) with the
 chosen chunker.
+
+**Confirmed 4 Dec 2026.** `embeddinggemma` (ID `85462619ee72`), same prefixes.
+In the chosen configuration (fixed chunks with the context header, 20
+answerable dev questions): embeddinggemma 20/20 hit@1, nomic-embed-text 15/20
+(+0 / -5 paired), qwen3-embedding:0.6b 13/20 (+0 / -7). The difference is
+mostly ISIN questions (5/5, 2/5, 1/5); on questions naming the fund, nomic
+equals embeddinggemma (6/6), consistent with its lead on C above, where the
+questions named the fund and none used an ISIN. Table: `docs/experiments.md`,
+"the grid, with the context header". To recheck on the 20-KID index (task 7).
+
+## 4. Chunking and index (4 Dec 2026)
+
+**Choice:** fixed-size chunks, 800 characters with 200 of overlap, built from
+whole lines and never across a page, each labelled with the section of its
+first line; with the context header "Fund: <fund> <share class> | ISIN: <isin>
+| Section: <title>" prepended before embedding only (never stored in the
+chunk text, so the citation check sees the PDF text alone).
+
+**Evidence:** dev hit@1 20/20, hit@5 20/20, MRR 1.000, against 16/20 for page
+and section chunks with the same header and 9/20 for the page baseline
+without it (paired +4 / -0 and +11 / -0). Full table and limits in
+`docs/experiments.md`.
+
+**Why not page or section chunks:** equal to each other with the header (16/20
+each, misses disjoint); both kept in the code for later comparisons.
+
+**Chunk format across page breaks:** option C (split at the break, one page per
+chunk), decided 3 Dec, so every chunk cites exactly one page.
+
+**Limits:** in-sample (header designed after reading these misses; 800/200 set
+once, not tuned); saturated (20/20 cannot rank better configurations); 8 KIDs
+in the index. Recheck on the 20-KID index (task 7) before calling it final.
+
+**Index:** Chroma 1.5.9, `PersistentClient` in `index/` (ignored by Git),
+cosine space, one collection per configuration
+(`<chunker>__<model>__<header|noheader>`, ':' replaced by '-'), model name and
+digest in the collection metadata and checked at query time, ids
+`<kid_id>:<NNN>` (position within the KID), `None` metadata left out, rebuild
+= delete and recreate. Agrees with NumPy `top_k` on all 72 comparisons
+(24 dev questions x 3 chunkers), `scripts/check_chroma.py`.
