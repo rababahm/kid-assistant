@@ -20,3 +20,4 @@ data/raw/
 traces/
 .DS_Store
 parsed/
+index/
