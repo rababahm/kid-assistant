@@ -146,3 +146,52 @@ changes scores; `n_results` larger than the matches returns what exists; a
 misspelt metadata key returns zero results with no error (one `isin_filter`
 function, warning on an empty result); `get` is flat, has no distances, and
 its order is not guaranteed; `:` is not allowed in a collection name.
+
+## Step 2: the grid, with the context header (4 Dec 2026)
+
+20 answerable dev questions, 8 dev KIDs. Header: "Fund: <fund> <share class> |
+ISIN: <isin> | Section: <title>" prepended to each chunk before embedding only.
+Reduced grid: the header won 7 to 0 for embeddinggemma on page chunks, so the
+no-header cells for nomic and qwen3-embedding were not run; the two other
+models were run only in the best embeddinggemma configuration, to check
+whether a different model loses there.
+
+| Model | Chunker | Header | hit@1 | hit@5 | MRR | ISIN hit@1 | Run file commit |
+|---|---|---|---|---|---|---|---|
+| embeddinggemma | page | no | 9/20 | 17/20 | 0.630 | 0/5 | `b79bebb` |
+| embeddinggemma | section | no | 9/20 | 17/20 | 0.622 | | `ec0baac` |
+| embeddinggemma | fixed | no | 10/20 | 17/20 | 0.663 | | `0e1ccdd` |
+| embeddinggemma | page | yes | 16/20 | 20/20 | 0.892 | 4/5 | `78c0fc3` |
+| embeddinggemma | section | yes | 16/20 | 20/20 | 0.892 | 4/5 | `823c1a9` |
+| embeddinggemma | fixed | yes | 20/20 | 20/20 | 1.000 | 5/5 | `c9e50e7` |
+| nomic-embed-text | fixed | yes | 15/20 | 20/20 | 0.842 | 2/5 | `eeaf40e` |
+| qwen3-embedding:0.6b | fixed | yes | 13/20 | 19/20 | 0.787 | 1/5 | `1b614d3` |
+
+**Paired comparisons (hit@1, gained / lost).** Header on page chunks: +7 / -0
+(sign test p about 0.016). Fixed+header against the no-header page baseline:
++11 / -0 (p about 0.001). Section+header against page+header: +4 / -4, with
+no question in common among the misses (dev-008, 012, 014, 016 against
+dev-005, 010, 013, 020): equal totals, different errors. Fixed+header against
+page+header +4 / -0, against section+header +4 / -0. nomic against
+embeddinggemma (fixed+header) +0 / -5 (p about 0.06); qwen3-embedding +0 / -7
+(p about 0.016).
+
+**Predictions against results.** dev-007 (written 3 Dec: not fixed by the
+header) was fixed on page chunks: the ISIN in the header matches the ISIN in
+the question exactly, which the share-class name never did. dev-016 (written
+3 Dec: fixed) still missed on page chunks (page 1 keeps an extra copy of the
+name) but was fixed on section and fixed chunks.
+
+**Findings.** The header is the largest lever measured so far. Small chunks
+gain most from it: the header is a larger share of each chunk's text and the
+name printed on page 1 no longer weighs on a whole page. Model differences
+concentrate on ISIN questions (embeddinggemma 5/5, nomic 2/5, qwen 1/5); on
+questions that name the fund, nomic equals embeddinggemma (6/6), consistent
+with its 10/10 on the name-only questions of 27 Nov. Hypothesis, not tested:
+the models tokenise ISIN strings differently.
+
+**Limits.** In-sample: the header was designed after reading these misses and
+the dev questions mostly name the fund as the header does; 800/200 was set
+once, not tuned. Saturated: at 20/20 this set can show that another
+configuration is worse, never that it is better. 8 KIDs in the index; the
+20-KID index (task 7) adds same-provider siblings and is the harder check.
