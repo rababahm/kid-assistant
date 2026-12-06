@@ -19,6 +19,10 @@ PREFIXES = {
 
 DEFAULT_MODEL = "embeddinggemma"
 
+# Texts per request to Ollama. One request with 483 texts failed with an EOF
+# from the runner (6 Dec 2026, root cause not found); 194 always worked.
+BATCH_SIZE = 64
+
 
 def embed(
     texts: list[str],
@@ -28,8 +32,10 @@ def embed(
 ) -> np.ndarray:
     """Return one unit-length row per text, shape (len(texts), dimension).
 
-    `kind` picks the model's query or document prefix. Raises ValueError on an
-    unknown model or kind, an empty list, or vectors that are not unit length.
+    `kind` picks the model's query or document prefix. Texts are sent in batches
+    of BATCH_SIZE, in order. Raises ValueError on an unknown model or kind, an
+    empty list, a batch answered with the wrong number of vectors, or vectors
+    that are not unit length.
     """
     if model not in PREFIXES:
         raise ValueError(f"no prefixes known for model {model!r}")
@@ -39,8 +45,16 @@ def embed(
         raise ValueError("texts is empty")
     query_prefix, document_prefix = PREFIXES[model]
     prefix = query_prefix if kind == "query" else document_prefix
-    response = embed_fn(model=model, input=[prefix + t for t in texts], truncate=False)
-    vectors = np.array(response.embeddings)
+    rows = []
+    for start in range(0, len(texts), BATCH_SIZE):
+        batch = [prefix + t for t in texts[start : start + BATCH_SIZE]]
+        response = embed_fn(model=model, input=batch, truncate=False)
+        if len(response.embeddings) != len(batch):
+            raise ValueError(
+                f"sent {len(batch)} texts, got {len(response.embeddings)} vectors"
+            )
+        rows.extend(response.embeddings)
+    vectors = np.array(rows)
     norms = np.linalg.norm(vectors, axis=1)
     if not np.allclose(norms, 1.0, atol=1e-3):
         raise ValueError(

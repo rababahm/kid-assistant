@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from kid_assistant.embed import embed
+from kid_assistant.embed import BATCH_SIZE, embed
 
 
 class FakeEmbed:
@@ -61,3 +61,40 @@ def test_bad_input_raises_before_calling_the_model(texts, kind, model, message):
     with pytest.raises(ValueError, match=message):
         embed(texts, kind, model=model, embed_fn=fake)
     assert fake.calls == []
+
+
+class OneHotEmbed:
+    """Returns, for text "t<i>", the one-hot vector of position i, so order is visible."""
+
+    def __init__(self, dimension):
+        self.dimension = dimension
+        self.calls = []
+
+    def __call__(self, model, input, truncate):
+        self.calls.append(list(input))
+        rows = []
+        for text in input:
+            row = [0.0] * self.dimension
+            row[int(text.rsplit("t", 1)[1])] = 1.0
+            rows.append(row)
+        return SimpleNamespace(embeddings=rows)
+
+
+def test_texts_are_sent_in_batches_and_keep_their_order():
+    n = 2 * BATCH_SIZE + 22
+    fake = OneHotEmbed(dimension=n)
+    vectors = embed([f"t{i}" for i in range(n)], "document", embed_fn=fake)
+    assert [len(call) for call in fake.calls] == [BATCH_SIZE, BATCH_SIZE, 22]
+    np.testing.assert_array_equal(vectors, np.eye(n))
+
+
+def test_exactly_one_batch_is_one_call():
+    fake = OneHotEmbed(dimension=BATCH_SIZE)
+    embed([f"t{i}" for i in range(BATCH_SIZE)], "document", embed_fn=fake)
+    assert len(fake.calls) == 1
+
+
+def test_wrong_number_of_vectors_raises():
+    fake = FakeEmbed([[1.0, 0.0]])
+    with pytest.raises(ValueError, match="sent 2 texts, got 1 vectors"):
+        embed(["a", "b"], "document", embed_fn=fake)
