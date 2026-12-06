@@ -2,8 +2,12 @@
 
 Usage: uv run python scripts/eval_retrieval.py --run <name>
        [--model <embedding model>] [--chunker page|section|fixed] [--header]
+       [--distractors test]
 
-Dev only: there is no option to load test KIDs or test questions.
+Questions are dev only: there is no option to load test questions.
+KIDs are dev only by default; --distractors test adds the 12 test KIDs to the
+index as distractors (rule in docs/experiments.md, "Step 2: retrieval on the
+20-KID index"). Test KIDs never hold gold pages for dev questions.
 """
 
 import argparse
@@ -164,6 +168,12 @@ def main() -> None:
     parser.add_argument(
         "--header", action="store_true", help="embed fund, ISIN, section before text"
     )
+    parser.add_argument(
+        "--distractors",
+        choices=["test"],
+        default=None,
+        help="also index the KIDs of this split, as distractors only",
+    )
     args = parser.parse_args()
 
     run_path = RUNS / f"{args.run}.json"
@@ -174,7 +184,9 @@ def main() -> None:
         print("warning: uncommitted changes; the run file records dirty=true")
 
     questions = load_questions(QUESTIONS)
-    chunks = chunk_kids(load_kids(MANIFEST), args.chunker)
+    splits = ["dev"] + ([args.distractors] if args.distractors else [])
+    kids = [kid for split in splits for kid in load_kids(MANIFEST, split=split)]
+    chunks = chunk_kids(kids, args.chunker)
     check_gold_exists(questions, chunks)
     digest = model_digest(args.model)
 
@@ -183,7 +195,10 @@ def main() -> None:
     query_matrix = embed([q["question"] for q in questions], "query", model=args.model)
     results = score(questions, chunks, doc_matrix, query_matrix)
     summary = summarise(results)
-    print(f"chunker {args.chunker}, header {args.header}, {len(chunks)} chunks")
+    print(
+        f"chunker {args.chunker}, header {args.header}, "
+        f"splits {'+'.join(splits)}, {len(kids)} KIDs, {len(chunks)} chunks"
+    )
     print_report(results, summary)
 
     RUNS.mkdir(parents=True, exist_ok=True)
@@ -192,6 +207,8 @@ def main() -> None:
         "model_digest": digest,
         "chunker": args.chunker,
         "header": args.header,
+        "indexed_splits": splits,
+        "n_kids": len(kids),
         "n_chunks": len(chunks),
         "questions_sha256": sha256(QUESTIONS),
         "manifest_sha256": sha256(MANIFEST),
