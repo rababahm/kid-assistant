@@ -17,6 +17,7 @@ dependencies = [
 
 [project.scripts]
 kid-extract = "kid_assistant.extract:main"
+kid = "kid_assistant.cli:main"
 
 [build-system]
 requires = ["uv_build>=0.13.6,<0.14.0"]
