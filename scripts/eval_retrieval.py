@@ -20,7 +20,6 @@ from math import sqrt
 from pathlib import Path
 
 import numpy as np
-import ollama
 
 from kid_assistant.chunk import (
     CHUNKERS,
@@ -31,7 +30,7 @@ from kid_assistant.chunk import (
     sha256,
     with_header,
 )
-from kid_assistant.embed import DEFAULT_MODEL, embed
+from kid_assistant.embed import DEFAULT_MODEL, embed, model_digest
 from kid_assistant.metrics import dedupe, hit_at_k, recall_at_k, reciprocal_rank
 from kid_assistant.retrieve import top_k
 
@@ -122,13 +121,6 @@ def summarise(results: list[dict]) -> dict:
         for name, rs in sorted(groups.items())
     }
     return summary
-
-
-def model_digest(model: str) -> str:
-    for m in ollama.list().models:
-        if m.model in (model, f"{model}:latest"):
-            return m.digest
-    sys.exit(f"model {model!r} not found by ollama list")
 
 
 def git_state() -> dict:

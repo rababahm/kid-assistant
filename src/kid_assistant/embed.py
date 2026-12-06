@@ -61,3 +61,14 @@ def embed(
             f"expected unit vectors, norms range {norms.min():.4f} to {norms.max():.4f}"
         )
     return vectors
+
+
+def model_digest(model: str, list_fn=ollama.list) -> str:
+    """Digest of a pulled model, as `ollama list` reports it; "x" also matches "x:latest".
+
+    Raises ValueError if the model is not pulled.
+    """
+    for m in list_fn().models:
+        if m.model in (model, f"{model}:latest"):
+            return m.digest
+    raise ValueError(f"model {model!r} not found by ollama list")

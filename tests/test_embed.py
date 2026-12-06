@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from kid_assistant.embed import BATCH_SIZE, embed
+from kid_assistant.embed import BATCH_SIZE, embed, model_digest
 
 
 class FakeEmbed:
@@ -98,3 +98,32 @@ def test_wrong_number_of_vectors_raises():
     fake = FakeEmbed([[1.0, 0.0]])
     with pytest.raises(ValueError, match="sent 2 texts, got 1 vectors"):
         embed(["a", "b"], "document", embed_fn=fake)
+
+
+def fake_list(*tags):
+    models = [SimpleNamespace(model=tag, digest=f"digest-of-{tag}") for tag in tags]
+    return lambda: SimpleNamespace(models=models)
+
+
+@pytest.mark.parametrize(
+    ("model", "expected"),
+    [
+        ("embeddinggemma", "digest-of-embeddinggemma:latest"),
+        ("qwen3-embedding:0.6b", "digest-of-qwen3-embedding:0.6b"),
+    ],
+)
+def test_model_digest_finds_the_tag(model, expected):
+    list_fn = fake_list(
+        "nomic-embed-text:latest", "embeddinggemma:latest", "qwen3-embedding:0.6b"
+    )
+    assert model_digest(model, list_fn=list_fn) == expected
+
+
+def test_model_digest_does_not_match_another_tag_of_the_same_model():
+    with pytest.raises(ValueError, match="not found"):
+        model_digest("qwen3-embedding", list_fn=fake_list("qwen3-embedding:0.6b"))
+
+
+def test_model_digest_missing_model_raises():
+    with pytest.raises(ValueError, match="'embeddinggemma' not found"):
+        model_digest("embeddinggemma", list_fn=fake_list("nomic-embed-text:latest"))
