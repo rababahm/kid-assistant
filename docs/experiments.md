@@ -195,3 +195,17 @@ the dev questions mostly name the fund as the header does; 800/200 was set
 once, not tuned. Saturated: at 20/20 this set can show that another
 configuration is worse, never that it is better. 8 KIDs in the index; the
 20-KID index (task 7) adds same-provider siblings and is the harder check.
+
+
+## Step 2: retrieval on the 20-KID index (task 7)
+
+**Rule, written before the run (6 Dec 2026)**
+
+- Index: chunks of all 20 English KIDs (8 dev, 12 test). French KIDs excluded.
+- Questions: the 24 dev questions only; metrics on the 20 answerable ones, as in every earlier run. No test question exists yet.
+- The 12 test KIDs are distractors only. Their chunks may appear in rankings and miss lists. No change to chunker, header, embedding model or settings is made because of test-KID content alone. A fix prompted by a test KID is kept only if it is also justified on dev, and it is disclosed here (same policy as `x_tolerance=2`).
+- Order of runs: fixed+header with embeddinggemma first. Page+header and section+header only if fixed+header falls below 20/20.
+- Run file: records which splits were indexed, in addition to the manifest hash already recorded.
+- No-fund questions checked against the 12 test KIDs before the run (`find_text.py`, keywords nasdaq, physical, month, treasury, government; tool first checked on Invesco, case-insensitive): no test KID answers dev-003, 018, 019 or 020. Hits were replication wording ("physical acquisition of securities", Vanguard x4, VanEck), "monthly" scenario updates and a notice period (SPDR, VanEck, Atlas), and broad government debt (Vanguard Global Aggregate "maturities greater than one year", LO, Mirabaud Flexible). Closest distractors: VanEck Gold Miners for dev-018, Vanguard Global Aggregate for dev-020. Limit: a paraphrase using none of these words would be missed.
+- Prediction (fixed+header, hit@1 of 20): 16, because the new KIDs add close siblings for four dev questions: dev-019 (LO money market, "1 week" against "1 month"), dev-016 (LO Short-Term Money Market, near-identical name and bankruptcy wording), dev-004 and dev-011 (SPDR MSCI World Small Cap and Vanguard FTSE All-World against the iShares MSCI World). ISIN and Carmignac questions expected to hold. Expected misses from a per-question risk sum: 4.35.
+- Status: a development result. The questions are dev, and the configuration was chosen on them.
