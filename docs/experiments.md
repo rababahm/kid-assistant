@@ -219,3 +219,125 @@ configuration is worse, never that it is better. 8 KIDs in the index; the
 - Flagged siblings: dev-016 and dev-017 had no test KID in the top 5; dev-011 SPDR at rank 3; dev-019's closest rival was iShares SMI, not LO (rank 4).
 - Ties: dev chunks are indexed before test chunks, so an exact tie would go to dev; no exact tie is expected between chunks with different headers.
 - Conclusion: the configuration chosen on 8 KIDs holds on 20. Margins are thinnest on ISIN questions, which supports the ISIN filter of week 4 task 4. Still in-sample and saturated: this set cannot rank configurations above 20/20.
+
+## Step 2: answers with citations (week 4, tasks 1 to 3, 9 Dec 2026)
+
+**Set-up.** `scripts/try_answer.py` (commits `591bcf6`, `c528ec3`). Retrieval: the
+product index (`fixed__embeddinggemma__header`, 20 KIDs), top 5 chunks, no fund
+filter. Generation: `qwen3.5:4b` with the extraction options (temperature 0, seed 42,
+`num_ctx` 8192, `presence_penalty` 0, `think=False`). Prompt: fixed rules in the
+system message; one `<document index="n">` block per chunk, with a `<source>` line
+(fund, share class, ISIN, page, from the manifest) and the chunk text; the question
+last. 24 dev questions (20 answerable, 4 unanswerable), one run each. Answers judged
+by eye against `reference_answer`; no judge yet. The output files are in the scratch
+folder, not committed.
+
+### Order test (dev-005)
+
+Gold P (correct, USD 642) and Gold I (USD 627) tables both in the context.
+Prediction: the answer gives both values. Wrong: USD 642 citing the P block, with P
+first and with I first (`--swap`). In the swapped run a second citation pointed to
+block 4 (Gold P, page 3, the entry-costs chunk) with a quote that is not in that
+block.
+
+### Task 1: free-text answers
+
+- Answerable: the right fact 20/20. Two answers add an error around it: dev-002 reads
+  "Up to 400 EUR" (the cost on the KID's example investment) as a cap; dev-007 opens
+  "No, there is no entry charge" against the reference "Up to 5.00%". No answer from
+  the wrong fund (dev-008 cited the three Carmignac Investissement blocks and none of
+  the two Patrimoine blocks), no invented fact.
+- Unanswerable: 4/4 refused in substance (dev-023 did not answer from the Vanguard
+  emerging-markets fund); the exact sentence alone 2/4 (dev-023 adds an explanation,
+  dev-024 a citation).
+- Citations: 37, each checked against the block it names (`kid-scratch/check_quotes.py`;
+  prediction 20 exact): exact 19; equal after collapsing whitespace 8; found only in
+  another block 4 (all the same fund and page: overlapping chunks); words in order with
+  gaps 2; not found 4.
+
+Failure types:
+1. Quotes spanning a line break (8 of 37): a strict substring check would reject them.
+2. Quotes rebuilt across interleaved columns or table rows (dev-003, 007, 009).
+3. Citation attached to another chunk of the right page (4).
+4. Exact quotes that support nothing: dev-009 `"operating costs year."` is a real
+   pdfplumber line.
+5. Table misread (dev-002).
+6. Answer framed against the reference (dev-007; a rubric case for week 7).
+7. Refusal with extra text (2 of 4).
+8. Over-citation of one line (dev-018 five times) and the length rule ignored
+   (dev-008, dev-015).
+
+### Task 2: structured answer and citation check
+
+Design (`src/kid_assistant/answer.py`, `tests/test_answer.py`, commit `257f780`):
+- Schema `Answer`: `citations` (block, quote), `found`, `answer`, in that order, so the
+  quotes are generated before the decision and the answer.
+- The model cites a block number. Page, ISIN and fund come from the chunk's metadata,
+  never from the model. This departs from the plan's `(isin, page, quote)`: the model
+  numbered blocks reliably in task 1, and a reported page can then never be invented.
+- `check_answer`: a citation survives only if its quote is in the text of the block it
+  names, after collapsing whitespace. Chunk level, not page level: a quote that exists
+  in another chunk of the same page is dropped. `found` false, an answer equal to the
+  refusal, or no surviving citation give exactly the refusal sentence. Dropped
+  citations are kept with their reason.
+- 14 tests; `test_quote_from_another_block_is_dropped` is the dev-005 swapped case.
+  Seen live on dev-005: the block-4 citation was dropped, the answer kept.
+
+Free text against structured (two designs, not one variable: the output format,
+rules 3 to 5 and the schema text in the prompt changed together; dev-005 prompt
+1,552 to 1,850 tokens):
+
+| | Free text | Structured with check |
+|---|---|---|
+| Unanswerable, exact refusal | 2/4 | 4/4 |
+| Answerable ending as the refusal | 2/20 (check applied by hand) | 5/20 |
+| Answers from the wrong fund | 0 | 0 |
+| Citations dropped | | 10 of 36 |
+
+The 5 false refusals all had the right fact. The quotes were cleaned versions of the
+parsed text: dev-008 drops the stray "15 EUR" the interleaved table puts inside the
+sentence (task 1's quote kept it and passed); dev-017 adds the label "Intended retail
+investor:"; dev-009 joins a label and a rate printed on different lines in another
+order; dev-007 is stitched across the entry-costs row; dev-003 crosses Invesco's two
+columns.
+
+Not caught by any check: dev-018 says "All five share classes" (two are in the set):
+the check verifies quotes, not the answer text. dev-014 kept an exact but irrelevant
+quote ("Annual cost impact (*) 0.3 % 0.4 % each year").
+
+### Task 3: refusal
+
+**Quote-matching rule.** The same 24 structured replies re-scored offline
+(`kid-scratch/rescore_answers.py`, no model calls; rule A reproduces the live run).
+Predictions: B 4, C 2.
+
+| Rule | Answerable refused | Unanswerable answered | Citations kept | Dropped |
+|---|---|---|---|---|
+| A: substring after collapsing whitespace | 5/20 | 0/4 | 26 | 10 |
+| B: words in order, at most 3 extra words | 4/20 | 0/4 | 27 | 9 |
+| C: words in order, at most 8 extra words | 3/20 | 0/4 | 28 | 8 |
+
+B and C rescue dev-008 (2 extra words) and C also dev-007 (6); both quotes support
+their answers. **Decision: A.** A gappy rule accepts a quote that leaves words out of
+the text: without "not", "do charge an entry fee" matches "do not charge an entry
+fee" with 1 extra word and reverses the fact. The gain is 1 or 2 of 20 against that
+risk, which this set cannot measure (no such quote occurred). The other false
+refusals (dev-003, 009, 017) are not matching problems. Candidate fix, to be
+measured: one retry naming the quote that failed.
+
+**Refusal counts (rule A, the plan's measurement):** refused when it should answer
+5/20 (all caused by the quote check, none by `found`); answered when it should refuse
+0/4.
+
+**Retrieval-score gate.** Top-1 scores from the same runs: answerable 0.413 to 0.750,
+unanswerable 0.522 to 0.666. 12 answerable questions score below the highest
+unanswerable one (dev-024, the advice question, 0.666; dev-002 ties); prediction 0.
+A threshold catching only the lowest unanswerable question (dev-021, 0.522) would
+refuse 5 answerable ones. **Decision: no gate.** The score measures how close the
+topic is, not whether the answer is present; the gate cannot improve 0/4 and would
+add at least 5 false refusals. Revisit if the week 6 question set shows `found`
+letting unanswerable questions through.
+
+**Limits.** 24 dev questions, one run each; answers judged by eye; 4 unanswerable
+questions only; the prompt was written after the dev questions; scratch output files
+are not committed (traces in task 6 will be).
