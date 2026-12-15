@@ -341,3 +341,109 @@ letting unanswerable questions through.
 **Limits.** 24 dev questions, one run each; answers judged by eye; 4 unanswerable
 questions only; the prompt was written after the dev questions; scratch output files
 are not committed (traces in task 6 will be).
+
+## Step 2: fund disambiguation (week 4, task 4, 15 Dec 2026)
+
+### Scores in run files (proposal 1)
+
+`scripts/eval_retrieval.py` (`6325077`) stores, next to `top5`, each page's score
+(`top5_scores`: the score of its best chunk, which is its first occurrence in the
+ranking) and prints the top-1 margin over rank 2.
+
+Regression rerun of `fixed_embeddinggemma_header_20kids_v1` as
+`..._v1_scores` (`7a894e9`): summary and config identical; per-question results
+identical apart from the new key, except dev-015, where ranks 4 and 5 swapped
+(Vanguard All-World p3 and Invesco p2, gap 7.7e-5, above the 1e-5 tie tolerance of
+4 Dec). A repeat run the same day (`..._v1_scores_rep`, `e2cbd75`) was bit-identical
+(maximum score difference 0.0). Ollama is now 0.40.21 (0.40.16 on 18 Nov; the Mac
+app updates itself); the model digest is unchanged. Most likely cause: the runtime
+update changed the vectors slightly. Not proved, because the update date is unknown.
+Consequences: runs on one setup are deterministic; across versions, differences of
+about 1e-4 are far below the margins compared here; run files and traces should
+record the Ollama server version (task 6). The digest check in `kid search` catches
+changed weights, not a changed runtime.
+
+Predictions: keys that differ "run, date, git, summary, results, config perhaps"
+(summary and config did not differ); `top5` identical "yes" (wrong on dev-015);
+dev-005 margin 0.003 (0.006).
+
+Margins before any filter, the four smallest: dev-018 0.002 (Gold I against Gold P
+page 1, both correct under `"any"`), dev-005 0.006 (Gold P against Gold I), dev-006
+0.012 (Gold I against Gold P), dev-008 0.014 (Carmignac Investissement against
+Patrimoine). ISIN questions have the lowest top scores (0.41 to 0.48) but margins of
+0.05 to 0.08: the risk sits with share classes, not identifiers.
+
+### Detection
+
+`src/kid_assistant/funds.py` and `tests/test_funds.py` (`503bd10`); aliases in
+`data/aliases.csv` (`125eaed`).
+
+- **ISINs** by pattern (`[A-Z]{2}[A-Z0-9]{9}[0-9]`, as typed). A known ISIN filters;
+  a well-formed ISIN not in the index is reported in `unknown_isins`, so the caller can
+  refuse without a model call (option (a), searching everything, would most likely
+  return the right section of another fund). On dev: 5/5 ISIN questions found, no
+  match on the other 19.
+- **An ISIN names a share class, not a document:** `FR0010135103` maps to the English
+  and the French Carmignac Patrimoine KIDs. Harmless while French KIDs are not
+  indexed; the detector returns ISINs and the index decides which documents carry
+  them. If French KIDs are indexed (week 5 stretch), language needs its own filter key.
+- **Names by alias:** 97 rows (`kid_id, alias`, lowercase, single spaces) for the 20
+  English KIDs, in a file of their own so the manifest keeps recording provenance only.
+  Every alias contains a brand word or the ticker `eqqq`, so descriptions such as
+  "Nasdaq-100" or "physical gold" never filter (a test enforces it); never a brand
+  alone; class aliases only where the set holds several classes (Gold I/P, Mirabaud
+  Flexible AH/NH), plus aliases shared by both classes. Matching on the lowercased
+  question, as whole words with `(?<!\w)` and `(?!\w)` (`\b` fails after an alias
+  ending in ")" followed by "?"). A match lying inside a longer match is dropped:
+  "pictet gold p usd" beats "pictet gold", and two separately named funds both stay.
+  Nothing found: no filter.
+- **Rejected:** fuzzy similarity over full names (a threshold tuned on 11 questions,
+  while one letter, P against I, decides the class) and asking the LLM (an extra model
+  call that can itself pick the sibling).
+- **Disclosure:** four dev aliases come from dev question wording ("pictet gold",
+  "ishares world", "pictet usd money market", "invesco nasdaq-100"). Test aliases were
+  written from manifest names only and reviewed against nothing else, before any test
+  question exists (`125eaed` predates week 6). Detection on the test questions in
+  week 8 is therefore an out-of-sample measurement; the dev numbers below are not.
+- **Tests:** 20, written first (collection `ImportError` seen before the module
+  existed). Checked against three planted bugs before handing over: without the
+  span-drop rule 3 tests fail, with `\b` 1, with a plain substring 1.
+- **Detection on the 24 dev questions (in-sample):** named answerable questions 16/16
+  exact, both Gold share classes included; no-fund questions 4/4 empty; dev-021, 022,
+  024 detect a fund in the set (correct: the fund exists, the answer does not);
+  dev-023 (Amundi) detects nothing. Limit: a fund named but not in the set cannot be
+  detected by aliases; it falls through to no filter, and the refusal then depends on
+  `found` and the citation check (4/4 on 9 Dec).
+
+### Effect on retrieval
+
+hit@1 is 20/20 without a filter, so it cannot show the effect. New count
+`wrong_fund_chunks5` (`5e4b650`): chunks from a fund not in the gold among the first 5
+chunks of the ranking, which is what the generator sees. A first version counted top-5
+*pages*: with 3 pages per KID that count is at least 2 by construction on every
+single-fund question (19/20). That run was deleted before commit; the metric, not the
+result, was wrong.
+
+| Run | Filter | hit@1 | MRR | Questions with a wrong-fund chunk in the top 5 | Wrong-fund chunks of 100 | Commit |
+|---|---|---|---|---|---|---|
+| `fixed_embeddinggemma_header_20kids_nodetect` | none | 20/20 | 1.000 | 13/20 | 22 | `82b5154` |
+| `fixed_embeddinggemma_header_20kids_detect` | `--detect` | 20/20 | 1.000 | 1/20 | 3 | `d383346` |
+
+The `nodetect` run is identical to `..._v1_scores` apart from the new key (checked
+before commit). Worst cases without the filter: dev-011 and dev-019, 3 of 5; the
+share-class and same-provider questions dev-005 to 008, 2 of 5 each. With the filter
+the only remaining case is dev-019 (3 of 5): it names no fund, so it is unfiltered and
+keeps its baseline ranking. No predictions were written for these two runs (the
+numbers 6 and 3 were written for the discarded page count).
+
+**Findings**
+1. A saturated hit@1 hid that 13 of 20 prompts would carry another fund's text, mostly
+   sibling share classes and same-provider funds. Detection plus the ISIN filter
+   removes it on every question that names a fund.
+2. A question that names no fund (dev-019) cannot be helped by a name-based filter.
+3. In-sample and saturated: dev aliases partly come from these questions. The
+   measurement that counts is detection and wrong-fund chunks on the test questions in
+   week 8.
+
+**Not yet done:** `try_answer.py` and `kid search` do not use detection yet; `kid ask`
+(task 6) will.
