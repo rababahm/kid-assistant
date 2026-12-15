@@ -2,7 +2,7 @@
 
 Usage: uv run python scripts/eval_retrieval.py --run <name>
        [--model <embedding model>] [--chunker page|section|fixed] [--header]
-       [--distractors test]
+       [--distractors test] [--detect] [--retriever dense|bm25|hybrid]
 
 Questions are dev only: there is no option to load test questions.
 KIDs are dev only by default; --distractors test adds the 12 test KIDs to the
@@ -19,6 +19,13 @@ every KID has 3 pages.
 --detect runs kid_assistant.funds.detect on each question: if it finds share
 classes, only their chunks are ranked; an unknown ISIN gives an empty ranking
 (a miss); nothing found ranks every chunk, as without --detect.
+
+--retriever: dense (cosine, the default), bm25 (bm25s over the same texts the
+embedding model sees, built in memory) or hybrid (reciprocal rank fusion of the
+two, k = 60; the dense ranking is passed first, so an exact fusion tie keeps the
+dense order). The fund filter applies before ranking in all three. Comparison
+questions cannot be covered by one page, so their hit@1 is 0 by construction; the
+summary also reports hit@1, hit@5 and MRR on the other ("single-fund") questions.
 """
 
 import argparse
@@ -27,6 +34,7 @@ import subprocess
 import sys
 from collections import defaultdict
 from datetime import UTC, datetime
+from importlib.metadata import version
 from math import sqrt
 from pathlib import Path
 
@@ -43,12 +51,21 @@ from kid_assistant.chunk import (
 )
 from kid_assistant.embed import DEFAULT_MODEL, embed, model_digest
 from kid_assistant.funds import ALIASES, Detection, detect, indexed_isins, load_aliases
+from kid_assistant.fusion import RRF_K, rrf
+from kid_assistant.lexical import (
+    BM25_B,
+    BM25_K1,
+    BM25_METHOD,
+    bm25_scores,
+    build_bm25,
+)
 from kid_assistant.metrics import dedupe, hit_at_k, recall_at_k, reciprocal_rank
 from kid_assistant.retrieve import top_k
 
 MANIFEST = Path("data/manifest.csv")
 QUESTIONS = Path("questions/dev.jsonl")
 RUNS = Path("results/retrieval")
+RETRIEVERS = ("dense", "bm25", "hybrid")
 
 
 def load_questions(path: Path) -> list[dict]:
@@ -100,26 +117,53 @@ def candidate_rows(chunks: list[dict], detection: Detection | None) -> list[int]
     return [i for i, c in enumerate(chunks) if c["isin"] in wanted]
 
 
+def rank_rows(
+    rows: list[int],
+    retriever: str,
+    query: np.ndarray,
+    doc_matrix: np.ndarray,
+    bm25_row: np.ndarray | None,
+) -> tuple[list[int], np.ndarray]:
+    """Rank the candidate rows; return chunk indices and scores, best first."""
+    if not rows:
+        return [], np.array([])
+    if retriever in ("dense", "hybrid"):
+        sub, dense_scores = top_k(query, doc_matrix[rows], k=len(rows))
+        dense_idx = [rows[j] for j in sub]
+        if retriever == "dense":
+            return dense_idx, dense_scores
+    if bm25_row is None:
+        raise ValueError(f"retriever {retriever!r} needs BM25 scores")
+    row_scores = bm25_row[rows]
+    order = np.argsort(-row_scores, kind="stable")
+    bm25_idx = [rows[j] for j in order]
+    if retriever == "bm25":
+        return bm25_idx, row_scores[order]
+    fused, fused_scores = rrf([dense_idx, bm25_idx])
+    return fused, np.array(fused_scores)
+
+
 def score(
     questions: list[dict],
     chunks: list[dict],
     doc_matrix: np.ndarray,
     query_matrix: np.ndarray,
     detections: list[Detection] | None = None,
+    retriever: str = "dense",
+    bm25_matrix: np.ndarray | None = None,
 ) -> list[dict]:
     """Rank the candidate chunks for every question and compute the metrics."""
+    if retriever not in RETRIEVERS:
+        raise ValueError(f"unknown retriever {retriever!r}")
     if detections is None:
         detections = [None] * len(questions)
     results = []
-    for question, query, detection in zip(
-        questions, query_matrix, detections, strict=True
+    for n, (question, query, detection) in enumerate(
+        zip(questions, query_matrix, detections, strict=True)
     ):
         rows = candidate_rows(chunks, detection)
-        if rows:
-            sub, scores = top_k(query, doc_matrix[rows], k=len(rows))
-            idx = [rows[j] for j in sub]
-        else:
-            idx, scores = [], np.array([])
+        bm25_row = None if bm25_matrix is None else bm25_matrix[n]
+        idx, scores = rank_rows(rows, retriever, query, doc_matrix, bm25_row)
         ranked = [(chunks[i]["kid_id"], chunks[i]["page"]) for i in idx]
         best = page_scores(ranked, scores)
         top5 = dedupe(ranked)[:5]
@@ -169,6 +213,13 @@ def summarise(results: list[dict]) -> dict:
     summary["wrong_fund_chunks5_questions"] = sum(
         r["wrong_fund_chunks5"] > 0 for r in results
     )
+    single = [r for r in results if r["type"] != "comparison"]
+    summary["single_fund"] = {
+        "n": len(single),
+        "hit@1": sum(r["hit@1"] for r in single),
+        "hit@5": sum(r["hit@5"] for r in single),
+        "mrr": sum(r["rr"] for r in single) / len(single) if single else None,
+    }
     groups = defaultdict(list)
     for r in results:
         groups[r["fund_named_by"]].append(r)
@@ -212,6 +263,12 @@ def print_report(results: list[dict], summary: dict) -> None:
         low, high = s["wilson95"]
         print(f"{key}: {s['count']}/{n}  (95% Wilson {low:.0%} to {high:.0%})")
     print(f"MRR: {summary['mrr']:.3f}   recall@5: {summary['recall@5']:.3f}")
+    single = summary["single_fund"]
+    if single["n"]:
+        print(
+            f"single-fund questions: n={single['n']}  hit@1 {single['hit@1']}  "
+            f"hit@5 {single['hit@5']}  MRR {single['mrr']:.3f}"
+        )
     print(
         f"questions with a wrong-fund chunk in the top 5 chunks: "
         f"{summary['wrong_fund_chunks5_questions']}/{n}"
@@ -241,6 +298,7 @@ def main() -> None:
         action="store_true",
         help="filter on the share classes detected in the question",
     )
+    parser.add_argument("--retriever", choices=RETRIEVERS, default="dense")
     args = parser.parse_args()
 
     run_path = RUNS / f"{args.run}.json"
@@ -265,10 +323,23 @@ def main() -> None:
         aliases = load_aliases(ALIASES, MANIFEST)
         known = indexed_isins(MANIFEST, splits)
         detections = [detect(q["question"], aliases, known) for q in questions]
-    results = score(questions, chunks, doc_matrix, query_matrix, detections)
+    bm25_matrix = None
+    if args.retriever != "dense":
+        bm25 = build_bm25(texts)
+        bm25_matrix = np.vstack([bm25_scores(bm25, q["question"]) for q in questions])
+    results = score(
+        questions,
+        chunks,
+        doc_matrix,
+        query_matrix,
+        detections,
+        args.retriever,
+        bm25_matrix,
+    )
     summary = summarise(results)
     print(
-        f"chunker {args.chunker}, header {args.header}, detect {args.detect}, "
+        f"retriever {args.retriever}, chunker {args.chunker}, "
+        f"header {args.header}, detect {args.detect}, "
         f"splits {'+'.join(splits)}, {len(kids)} KIDs, {len(chunks)} chunks"
     )
     print_report(results, summary)
@@ -289,6 +360,17 @@ def main() -> None:
         config["fixed_size"] = FIXED_SIZE
         config["fixed_overlap"] = FIXED_OVERLAP
     config["detect"] = args.detect
+    config["retriever"] = args.retriever
+    if args.retriever != "dense":
+        config["bm25"] = {
+            "bm25s_version": version("bm25s"),
+            "k1": BM25_K1,
+            "b": BM25_B,
+            "method": BM25_METHOD,
+            "indexed_text": "header and chunk" if args.header else "chunk",
+        }
+    if args.retriever == "hybrid":
+        config["rrf_k"] = RRF_K
     if args.detect:
         config["aliases_sha256"] = sha256(ALIASES)
     run = {
