@@ -11,8 +11,10 @@ index as distractors (rule in docs/experiments.md, "Step 2: retrieval on the
 
 Each result stores the top 5 distinct pages ("top5") and, in the same order,
 each page's score ("top5_scores"): the score of its best chunk, which is its
-first occurrence in the ranking. "wrong_fund_top5" counts the top-5 pages whose
-kid_id is not in the question's gold.
+first occurrence in the ranking. "wrong_fund_chunks5" counts, among the first 5
+chunks of the ranking (what the generator sees), those whose kid_id is not in the
+question's gold. A page-level count would be at least 2 by construction, since
+every KID has 3 pages.
 
 --detect runs kid_assistant.funds.detect on each question: if it finds share
 classes, only their chunks are ranked; an unknown ISIN gives an empty ranking
@@ -134,7 +136,9 @@ def score(
             "recall@5": recall_at_k(ranked, gold, 5, match),
             "top5": top5,
             "top5_scores": [best[p] for p in top5],
-            "wrong_fund_top5": sum(kid_id not in gold_kids for kid_id, _ in top5),
+            "wrong_fund_chunks5": sum(
+                kid_id not in gold_kids for kid_id, _ in ranked[:5]
+            ),
         }
         if detection is not None:
             result["detected_isins"] = list(detection.isins)
@@ -162,8 +166,8 @@ def summarise(results: list[dict]) -> dict:
         summary[key] = {"count": count, "rate": count / n, "wilson95": [low, high]}
     summary["mrr"] = sum(r["rr"] for r in results) / n
     summary["recall@5"] = sum(r["recall@5"] for r in results) / n
-    summary["wrong_fund_top5_questions"] = sum(
-        r["wrong_fund_top5"] > 0 for r in results
+    summary["wrong_fund_chunks5_questions"] = sum(
+        r["wrong_fund_chunks5"] > 0 for r in results
     )
     groups = defaultdict(list)
     for r in results:
@@ -199,7 +203,7 @@ def print_report(results: list[dict], summary: dict) -> None:
         print(
             f"{r['id']}  {r['fund_named_by']:<10} hit@1 {int(r['hit@1'])}  "
             f"hit@5 {int(r['hit@5'])}  rr {r['rr']:.2f}  top1 {top1}  "
-            f"score {score}  margin {margin}  wrong {r['wrong_fund_top5']}  "
+            f"score {score}  margin {margin}  wrong {r['wrong_fund_chunks5']}  "
             f"{filtered}"
         )
     n = summary["n"]
@@ -209,8 +213,8 @@ def print_report(results: list[dict], summary: dict) -> None:
         print(f"{key}: {s['count']}/{n}  (95% Wilson {low:.0%} to {high:.0%})")
     print(f"MRR: {summary['mrr']:.3f}   recall@5: {summary['recall@5']:.3f}")
     print(
-        f"questions with a wrong fund in the top 5: "
-        f"{summary['wrong_fund_top5_questions']}/{n}"
+        f"questions with a wrong-fund chunk in the top 5 chunks: "
+        f"{summary['wrong_fund_chunks5_questions']}/{n}"
     )
     for name, g in summary["by_fund_named_by"].items():
         print(
