@@ -8,6 +8,10 @@ Questions are dev only: there is no option to load test questions.
 KIDs are dev only by default; --distractors test adds the 12 test KIDs to the
 index as distractors (rule in docs/experiments.md, "Step 2: retrieval on the
 20-KID index"). Test KIDs never hold gold pages for dev questions.
+
+Each result stores the top 5 distinct pages ("top5") and, in the same order,
+each page's score ("top5_scores"): the score of its best chunk, which is its
+first occurrence in the ranking.
 """
 
 import argparse
@@ -64,6 +68,18 @@ def check_gold_exists(questions: list[dict], chunks: list[dict]) -> None:
         sys.exit(f"gold pages not among the chunks: {missing}")
 
 
+def page_scores(
+    ranked: list[tuple[str, int]], scores: np.ndarray
+) -> dict[tuple[str, int], float]:
+    """Score of each page = score of its first (best) chunk in the ranking."""
+    if np.any(np.diff(scores) > 0):
+        raise ValueError("scores are not in ranking order")
+    best: dict[tuple[str, int], float] = {}
+    for page, s in zip(ranked, scores, strict=True):
+        best.setdefault(page, float(s))
+    return best
+
+
 def score(
     questions: list[dict],
     chunks: list[dict],
@@ -73,8 +89,10 @@ def score(
     """Rank every chunk for every question and compute the metrics per question."""
     results = []
     for question, query in zip(questions, query_matrix, strict=True):
-        idx, _ = top_k(query, doc_matrix, k=len(chunks))
+        idx, scores = top_k(query, doc_matrix, k=len(chunks))
         ranked = [(chunks[i]["kid_id"], chunks[i]["page"]) for i in idx]
+        best = page_scores(ranked, scores)
+        top5 = dedupe(ranked)[:5]
         gold = gold_of(question)
         match = question.get("evidence_match", "each_kid")
         results.append(
@@ -86,7 +104,8 @@ def score(
                 "hit@5": hit_at_k(ranked, gold, 5, match),
                 "rr": reciprocal_rank(ranked, gold, match),
                 "recall@5": recall_at_k(ranked, gold, 5, match),
-                "top5": dedupe(ranked)[:5],
+                "top5": top5,
+                "top5_scores": [best[p] for p in top5],
             }
         )
     return results
@@ -136,9 +155,11 @@ def git_state() -> dict:
 def print_report(results: list[dict], summary: dict) -> None:
     for r in results:
         top1 = "{} p{}".format(*r["top5"][0])
+        margin = r["top5_scores"][0] - r["top5_scores"][1]
         print(
             f"{r['id']}  {r['fund_named_by']:<10} hit@1 {int(r['hit@1'])}  "
-            f"hit@5 {int(r['hit@5'])}  rr {r['rr']:.2f}  top1 {top1}"
+            f"hit@5 {int(r['hit@5'])}  rr {r['rr']:.2f}  top1 {top1}  "
+            f"score {r['top5_scores'][0]:.3f}  margin {margin:.3f}"
         )
     n = summary["n"]
     for key in ("hit@1", "hit@5"):
