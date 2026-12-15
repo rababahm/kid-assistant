@@ -447,3 +447,111 @@ numbers 6 and 3 were written for the discarded page count).
 
 **Not yet done:** `try_answer.py` and `kid search` do not use detection yet; `kid ask`
 (task 6) will.
+
+## Step 2: dense, BM25 and hybrid retrieval (week 4, task 5, 15 Dec 2026)
+
+### Questions for the comparison (proposal 2)
+
+With the fund filter, dense retrieval was at 20/20 on dev-001 to dev-024, so a keyword
+or hybrid retriever could only tie. Six dev questions were added first (dev-025 to
+dev-030, `171f0f8`, dev-027 moved to its 3-year cell in `d30fdbc`), bringing dev to the
+30 the plan sets for week 6: two no-fund questions on rare keywords (CoCos; ICE BofA and
+€STR), two table cells, one misspelt name ("Patrimonie"), and the first comparison. How
+they were found, the uniqueness checks and their bias toward keyword retrieval are
+disclosed in `questions/README.md`. Unanswerable questions stay at 4 (6 planned).
+
+Dense on the 26 answerable questions (`5a555bf` no filter, `c25115d` with `--detect`):
+hit@1 24/26, hit@5 26/26, MRR 0.955 in both. The two misses:
+- dev-030 (comparison) is not a retrieval miss: under rule A a comparison is covered
+  only when both funds are retrieved, so hit@1 is 0 by construction and the best
+  reciprocal rank is 0.5, which dense reached (Invesco p2, then iShares p3). From here
+  comparisons are reported apart; `eval_retrieval.py` adds a "single-fund" summary
+  (`0d4ae67`).
+- dev-026: Pictet TR Atlas p1 (test KID, also prints "€STR") beats the gold
+  Carmignac Patrimoine p1 by 0.004; gold at rank 3.
+
+Also seen: dev-029 (misspelt name, unfiltered) at rank 1 with a margin of 0.064 and no
+wrong-fund chunk; the embedding tolerates the typo. Predictions for the six (written
+before the run, sent with the output): 025 yes, 026 no, 027 no, 028 yes, 029 yes,
+030 no; 5 of 6 right (dev-027 was found).
+
+### BM25 and fusion
+
+- `bm25s` 0.3.17 (`52def85`; depends only on NumPy, 14 lines of `uv.lock`), defaults
+  written out in `src/kid_assistant/lexical.py` (`da3ea5b`): k1 1.5, b 0.75, Lucene
+  IDF. Built in memory on every run from the texts the embedding model sees (header
+  plus chunk text): no second index on disk to fall out of step with Chroma.
+- Tokeniser (bm25s default, pinned in tests): lowercase, two or more word characters,
+  English stopwords. "€STR" becomes `str`, "1-3yr" `3yr`, "0.20%" `20`, "NASDAQ-100"
+  `nasdaq` and `100`; an ISIN stays one token. A question with no indexable token makes
+  `bm25s` raise `IndexError`; the wrapper returns zeros instead (tested).
+- By hand first: a toy BM25 in NumPy on four sentences shaped like dev-026's
+  competitors (`kid-scratch/bm25_toy.py`) put Patrimoine first and Atlas last, and
+  showed BM25's own failure: Vanguard second on "global government", a description,
+  not an index name.
+- Header or not, on the real 483 chunks (`kid-scratch/bm25_first.py`, no filter):
+
+  | Question | BM25 with header | BM25 text only |
+  |---|---|---|
+  | dev-013 (ISIN) | rank 1 | rank 6 |
+  | dev-025 (CoCos) | rank 1 | rank 1 |
+  | dev-026 (BofA, €STR) | rank 1 | rank 1 |
+  | dev-029 ("Patrimonie") | rank 2 | rank 30 |
+
+  ISINs and fund names are printed only on page 1, so without the header they reach
+  BM25 only there. Decision: BM25 indexes the header plus the chunk text (4 questions,
+  in-sample).
+- Reciprocal rank fusion, `src/kid_assistant/fusion.py` (`514daee`): sum of
+  1 / (60 + rank) over the rankings, ties kept in order of first appearance; the dense
+  ranking is passed first, so an exact tie keeps dense order. 12 tests written first;
+  three planted bugs caught.
+- `eval_retrieval.py --retriever dense|bm25|hybrid` (`0d4ae67`): the fund filter
+  applies before ranking in all three. Regression: dense with `--detect` reproduced
+  `c25115d` exactly (`8e9317d`).
+
+### Results
+
+26 answerable dev questions, 20-KID index, fixed chunks with header. Run files
+`fixed_embeddinggemma_header_20kids_q30_{detect,nodetect}_{dense,bm25,hybrid}`, each
+committed alone (pushed at `fd724b2`). Predictions (with `--detect`, single-fund hit@1):
+BM25 20, hybrid 22.
+
+| Retriever | Fund filter | Single-fund hit@1 (25) | hit@5 | MRR | Questions with a wrong-fund chunk in the top 5 (26) |
+|---|---|---|---|---|---|
+| dense | `--detect` | 24 | 25 | 0.973 | 3 |
+| BM25 | `--detect` | 21 | 25 | 0.913 | 6 |
+| hybrid | `--detect` | 23 | 25 | 0.953 | 5 |
+| dense | none | 24 | 25 | 0.973 | 15 |
+| BM25 | none | 20 | 25 | 0.887 | 20 |
+| hybrid | none | 22 | 25 | 0.933 | 17 |
+
+Questions where the three differ (reciprocal rank, `--detect`):
+
+| Question | dense | BM25 | hybrid | Reading |
+|---|---|---|---|---|
+| dev-004, 012, 029 | 1.00 | 0.50 | 1.00 | BM25 alone picks another page or the sibling; fusion recovers |
+| dev-016 | 1.00 | 0.33 | 0.50 | "goes bankrupt" against "unable to pay out": BM25 pulls hybrid to page 1 |
+| dev-026 | 0.33 | 1.00 | 0.33 | BM25 alone fixes it; hybrid keeps Atlas first |
+| dev-030 | 0.50 | 0.20 | 0.25 | comparison; all cover both funds |
+
+Paired, hybrid against dense: +0 / -1 (dev-016 lost, dev-026 not fixed).
+
+Why dev-026 is not fixed: fusion works on chunk rankings, not pages, and k = 60
+flattens the top. Atlas p1, Vanguard Global Aggregate p1 and Patrimoine p1 end within
+about 1e-4 of each other at 0.0320; dense's preference decides. A worked example
+written earlier the same day used page ranks (dense 3, BM25 1) and predicted
+Patrimoine first: the wrong level.
+
+### Decision: hybrid dropped; dense with the fund filter stays
+
+The plan's rule is to keep hybrid only if the numbers improve; they do not. Dense
+already handles identifiers through the header (ISIN questions 5/5) and sibling share
+classes through the filter. BM25's one gain is rare-word questions that name no fund,
+and fusion at k = 60 dilutes it. k and fusion weights were not tuned: fitting them to
+26 dev questions after seeing the one question they should fix would be overfitting.
+`lexical.py`, `fusion.py` and `--retriever` stay in the code, so the comparison can be
+rerun on the test questions in week 8.
+
+**Limits.** 26 questions; a difference of one question is noise, so the decision rests
+on "no evidence of a gain, and extra complexity", not on hybrid being proven worse. Two
+of the six new questions were built for keyword retrieval and one against it. In-sample.
