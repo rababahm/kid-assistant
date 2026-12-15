@@ -1,0 +1,1095 @@
+{
+  "run": "fixed_embeddinggemma_header_20kids_q30_detect_dense",
+  "date": "2026-12-15T11:08:43+00:00",
+  "git": {
+    "commit": "0d4ae6707f994ecc13a8fc7e8f7d2c3f0a0211d8",
+    "dirty": false
+  },
+  "config": {
+    "embedding_model": "embeddinggemma",
+    "model_digest": "85462619ee721b466c5927d109d4cb765861907d5417b9109caebc4e614679f1",
+    "chunker": "fixed",
+    "header": true,
+    "indexed_splits": [
+      "dev",
+      "test"
+    ],
+    "n_kids": 20,
+    "n_chunks": 483,
+    "questions_sha256": "c4add9a6ea16c9b1f689ef6dc11b3bf06d39a15f53b40a30b997aff7adb23be2",
+    "manifest_sha256": "ed51b9656bd5af8f90e1c0610dab5c7200e66a4119666800ae36c526114a1efa",
+    "fixed_size": 800,
+    "fixed_overlap": 200,
+    "detect": true,
+    "retriever": "dense",
+    "aliases_sha256": "bf74e71eb1fda2c590da33d439dcdf6d97a6ff4539546323fba3037a4a081f30"
+  },
+  "summary": {
+    "n": 26,
+    "hit@1": {
+      "count": 24,
+      "rate": 0.9230769230769231,
+      "wilson95": [
+        0.7585805251948495,
+        0.9786453608166245
+      ]
+    },
+    "hit@5": {
+      "count": 26,
+      "rate": 1.0,
+      "wilson95": [
+        0.8712669561953784,
+        1.0000000000000002
+      ]
+    },
+    "mrr": 0.9551282051282051,
+    "recall@5": 1.0,
+    "wrong_fund_chunks5_questions": 3,
+    "single_fund": {
+      "n": 25,
+      "hit@1": 24,
+      "hit@5": 25,
+      "mrr": 0.9733333333333333
+    },
+    "by_fund_named_by": {
+      "isin": {
+        "n": 5,
+        "hit@1": 5,
+        "hit@5": 5
+      },
+      "name": {
+        "n": 9,
+        "hit@1": 8,
+        "hit@5": 9
+      },
+      "none": {
+        "n": 6,
+        "hit@1": 5,
+        "hit@5": 6
+      },
+      "short_name": {
+        "n": 6,
+        "hit@1": 6,
+        "hit@5": 6
+      }
+    }
+  },
+  "results": [
+    {
+      "id": "dev-001",
+      "type": "single_fact",
+      "fund_named_by": "isin",
+      "hit@1": true,
+      "hit@5": true,
+      "rr": 1.0,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "pictet_st_mm_usd_p",
+          3
+        ],
+        [
+          "pictet_st_mm_usd_p",
+          2
+        ],
+        [
+          "pictet_st_mm_usd_p",
+          1
+        ]
+      ],
+      "top5_scores": [
+        0.472649140589641,
+        0.39877199171859046,
+        0.38380705398542825
+      ],
+      "wrong_fund_chunks5": 0,
+      "detected_isins": [
+        "LU0128496485"
+      ],
+      "unknown_isins": [],
+      "matched": [
+        "LU0128496485"
+      ],
+      "n_candidates": 23
+    },
+    {
+      "id": "dev-002",
+      "type": "single_fact",
+      "fund_named_by": "short_name",
+      "hit@1": true,
+      "hit@5": true,
+      "rr": 1.0,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "carmignac_patrimoine_a_eur_acc",
+          3
+        ],
+        [
+          "carmignac_patrimoine_a_eur_acc",
+          2
+        ],
+        [
+          "carmignac_patrimoine_a_eur_acc",
+          1
+        ]
+      ],
+      "top5_scores": [
+        0.6660188019290354,
+        0.5969120138514104,
+        0.5191769407639212
+      ],
+      "wrong_fund_chunks5": 0,
+      "detected_isins": [
+        "FR0010135103"
+      ],
+      "unknown_isins": [],
+      "matched": [
+        "carmignac patrimoine"
+      ],
+      "n_candidates": 29
+    },
+    {
+      "id": "dev-003",
+      "type": "descriptive",
+      "fund_named_by": "none",
+      "hit@1": true,
+      "hit@5": true,
+      "rr": 1.0,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "invesco_eqqq_nasdaq100_dist",
+          1
+        ],
+        [
+          "invesco_eqqq_nasdaq100_dist",
+          3
+        ],
+        [
+          "invesco_eqqq_nasdaq100_dist",
+          2
+        ],
+        [
+          "spdr_msci_world_small_cap_acc",
+          1
+        ],
+        [
+          "vanguard_ftse_all_world_usd_acc",
+          1
+        ]
+      ],
+      "top5_scores": [
+        0.6004862464522869,
+        0.5421449900078565,
+        0.5095719866940636,
+        0.4369701860464738,
+        0.4259200434378851
+      ],
+      "wrong_fund_chunks5": 0,
+      "detected_isins": [],
+      "unknown_isins": [],
+      "matched": [],
+      "n_candidates": 483
+    },
+    {
+      "id": "dev-004",
+      "type": "descriptive",
+      "fund_named_by": "name",
+      "hit@1": true,
+      "hit@5": true,
+      "rr": 1.0,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "ishares_msci_world_usd_acc",
+          1
+        ],
+        [
+          "ishares_msci_world_usd_acc",
+          2
+        ],
+        [
+          "ishares_msci_world_usd_acc",
+          3
+        ]
+      ],
+      "top5_scores": [
+        0.6046241080216261,
+        0.5360988876797914,
+        0.5246452319797175
+      ],
+      "wrong_fund_chunks5": 0,
+      "detected_isins": [
+        "IE00B4L5Y983"
+      ],
+      "unknown_isins": [],
+      "matched": [
+        "ishares msci world"
+      ],
+      "n_candidates": 25
+    },
+    {
+      "id": "dev-005",
+      "type": "disambiguation",
+      "fund_named_by": "name",
+      "hit@1": true,
+      "hit@5": true,
+      "rr": 1.0,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "pictet_gold_p_usd",
+          3
+        ],
+        [
+          "pictet_gold_p_usd",
+          2
+        ],
+        [
+          "pictet_gold_p_usd",
+          1
+        ]
+      ],
+      "top5_scores": [
+        0.6610761185458808,
+        0.6037462539712357,
+        0.5026029813303751
+      ],
+      "wrong_fund_chunks5": 0,
+      "detected_isins": [
+        "CH0104850497"
+      ],
+      "unknown_isins": [],
+      "matched": [
+        "pictet gold p usd"
+      ],
+      "n_candidates": 19
+    },
+    {
+      "id": "dev-006",
+      "type": "disambiguation",
+      "fund_named_by": "name",
+      "hit@1": true,
+      "hit@5": true,
+      "rr": 1.0,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "pictet_gold_i_usd",
+          3
+        ],
+        [
+          "pictet_gold_i_usd",
+          2
+        ],
+        [
+          "pictet_gold_i_usd",
+          1
+        ]
+      ],
+      "top5_scores": [
+        0.7040648376987908,
+        0.5890505977601996,
+        0.49410826152451504
+      ],
+      "wrong_fund_chunks5": 0,
+      "detected_isins": [
+        "CH0104848269"
+      ],
+      "unknown_isins": [],
+      "matched": [
+        "pictet gold i usd"
+      ],
+      "n_candidates": 19
+    },
+    {
+      "id": "dev-007",
+      "type": "disambiguation",
+      "fund_named_by": "isin",
+      "hit@1": true,
+      "hit@5": true,
+      "rr": 1.0,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "pictet_gold_p_usd",
+          3
+        ],
+        [
+          "pictet_gold_p_usd",
+          2
+        ],
+        [
+          "pictet_gold_p_usd",
+          1
+        ]
+      ],
+      "top5_scores": [
+        0.47667522285013986,
+        0.3813302033134964,
+        0.3497118276197081
+      ],
+      "wrong_fund_chunks5": 0,
+      "detected_isins": [
+        "CH0104850497"
+      ],
+      "unknown_isins": [],
+      "matched": [
+        "CH0104850497"
+      ],
+      "n_candidates": 19
+    },
+    {
+      "id": "dev-008",
+      "type": "disambiguation",
+      "fund_named_by": "short_name",
+      "hit@1": true,
+      "hit@5": true,
+      "rr": 1.0,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "carmignac_investissement_a_eur_acc",
+          3
+        ],
+        [
+          "carmignac_investissement_a_eur_acc",
+          2
+        ],
+        [
+          "carmignac_investissement_a_eur_acc",
+          1
+        ]
+      ],
+      "top5_scores": [
+        0.696411149088783,
+        0.6196521136362847,
+        0.5816452599698284
+      ],
+      "wrong_fund_chunks5": 0,
+      "detected_isins": [
+        "FR0010148981"
+      ],
+      "unknown_isins": [],
+      "matched": [
+        "carmignac investissement"
+      ],
+      "n_candidates": 27
+    },
+    {
+      "id": "dev-009",
+      "type": "disambiguation",
+      "fund_named_by": "isin",
+      "hit@1": true,
+      "hit@5": true,
+      "rr": 1.0,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "carmignac_patrimoine_a_eur_acc",
+          3
+        ],
+        [
+          "carmignac_patrimoine_a_eur_acc",
+          2
+        ],
+        [
+          "carmignac_patrimoine_a_eur_acc",
+          1
+        ]
+      ],
+      "top5_scores": [
+        0.4778375729033531,
+        0.4105203546745016,
+        0.34276397294122163
+      ],
+      "wrong_fund_chunks5": 0,
+      "detected_isins": [
+        "FR0010135103"
+      ],
+      "unknown_isins": [],
+      "matched": [
+        "FR0010135103"
+      ],
+      "n_candidates": 29
+    },
+    {
+      "id": "dev-010",
+      "type": "table",
+      "fund_named_by": "name",
+      "hit@1": true,
+      "hit@5": true,
+      "rr": 1.0,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "carmignac_investissement_a_eur_acc",
+          2
+        ],
+        [
+          "carmignac_investissement_a_eur_acc",
+          3
+        ],
+        [
+          "carmignac_investissement_a_eur_acc",
+          1
+        ]
+      ],
+      "top5_scores": [
+        0.7009171920321178,
+        0.6595345354019498,
+        0.6214645382541715
+      ],
+      "wrong_fund_chunks5": 0,
+      "detected_isins": [
+        "FR0010148981"
+      ],
+      "unknown_isins": [],
+      "matched": [
+        "carmignac investissement a eur acc"
+      ],
+      "n_candidates": 27
+    },
+    {
+      "id": "dev-011",
+      "type": "table",
+      "fund_named_by": "short_name",
+      "hit@1": true,
+      "hit@5": true,
+      "rr": 1.0,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "ishares_msci_world_usd_acc",
+          2
+        ],
+        [
+          "ishares_msci_world_usd_acc",
+          3
+        ],
+        [
+          "ishares_msci_world_usd_acc",
+          1
+        ]
+      ],
+      "top5_scores": [
+        0.6226434685939556,
+        0.5155003082788812,
+        0.5032135461168185
+      ],
+      "wrong_fund_chunks5": 0,
+      "detected_isins": [
+        "IE00B4L5Y983"
+      ],
+      "unknown_isins": [],
+      "matched": [
+        "ishares world"
+      ],
+      "n_candidates": 25
+    },
+    {
+      "id": "dev-012",
+      "type": "single_fact",
+      "fund_named_by": "name",
+      "hit@1": true,
+      "hit@5": true,
+      "rr": 1.0,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "ishares_usd_treasury_1_3yr_dist",
+          3
+        ],
+        [
+          "ishares_usd_treasury_1_3yr_dist",
+          2
+        ],
+        [
+          "ishares_usd_treasury_1_3yr_dist",
+          1
+        ]
+      ],
+      "top5_scores": [
+        0.7197117046761579,
+        0.6950875342094816,
+        0.6735499499761433
+      ],
+      "wrong_fund_chunks5": 0,
+      "detected_isins": [
+        "IE00B14X4S71"
+      ],
+      "unknown_isins": [],
+      "matched": [
+        "ishares $ treasury bond 1-3yr ucits etf"
+      ],
+      "n_candidates": 26
+    },
+    {
+      "id": "dev-013",
+      "type": "single_fact",
+      "fund_named_by": "isin",
+      "hit@1": true,
+      "hit@5": true,
+      "rr": 1.0,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "ishares_usd_treasury_1_3yr_dist",
+          2
+        ],
+        [
+          "ishares_usd_treasury_1_3yr_dist",
+          1
+        ],
+        [
+          "ishares_usd_treasury_1_3yr_dist",
+          3
+        ]
+      ],
+      "top5_scores": [
+        0.4127069800820441,
+        0.3298045561205902,
+        0.308877815006363
+      ],
+      "wrong_fund_chunks5": 0,
+      "detected_isins": [
+        "IE00B14X4S71"
+      ],
+      "unknown_isins": [],
+      "matched": [
+        "IE00B14X4S71"
+      ],
+      "n_candidates": 26
+    },
+    {
+      "id": "dev-014",
+      "type": "single_fact",
+      "fund_named_by": "isin",
+      "hit@1": true,
+      "hit@5": true,
+      "rr": 1.0,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "invesco_eqqq_nasdaq100_dist",
+          2
+        ],
+        [
+          "invesco_eqqq_nasdaq100_dist",
+          1
+        ],
+        [
+          "invesco_eqqq_nasdaq100_dist",
+          3
+        ]
+      ],
+      "top5_scores": [
+        0.5119073870554087,
+        0.39245793467428136,
+        0.3814645674306184
+      ],
+      "wrong_fund_chunks5": 0,
+      "detected_isins": [
+        "IE0032077012"
+      ],
+      "unknown_isins": [],
+      "matched": [
+        "IE0032077012"
+      ],
+      "n_candidates": 26
+    },
+    {
+      "id": "dev-015",
+      "type": "descriptive",
+      "fund_named_by": "short_name",
+      "hit@1": true,
+      "hit@5": true,
+      "rr": 1.0,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "invesco_eqqq_nasdaq100_dist",
+          3
+        ],
+        [
+          "invesco_eqqq_nasdaq100_dist",
+          2
+        ],
+        [
+          "invesco_eqqq_nasdaq100_dist",
+          1
+        ]
+      ],
+      "top5_scores": [
+        0.7502796049149392,
+        0.5509286876558837,
+        0.5333088596798653
+      ],
+      "wrong_fund_chunks5": 0,
+      "detected_isins": [
+        "IE0032077012"
+      ],
+      "unknown_isins": [],
+      "matched": [
+        "invesco nasdaq-100"
+      ],
+      "n_candidates": 26
+    },
+    {
+      "id": "dev-016",
+      "type": "descriptive",
+      "fund_named_by": "name",
+      "hit@1": true,
+      "hit@5": true,
+      "rr": 1.0,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "pictet_st_mm_usd_p",
+          2
+        ],
+        [
+          "pictet_st_mm_usd_p",
+          1
+        ],
+        [
+          "pictet_st_mm_usd_p",
+          3
+        ]
+      ],
+      "top5_scores": [
+        0.7076910914586689,
+        0.6227949344946915,
+        0.6065159393439232
+      ],
+      "wrong_fund_chunks5": 0,
+      "detected_isins": [
+        "LU0128496485"
+      ],
+      "unknown_isins": [],
+      "matched": [
+        "pictet short-term money market usd"
+      ],
+      "n_candidates": 23
+    },
+    {
+      "id": "dev-017",
+      "type": "descriptive",
+      "fund_named_by": "short_name",
+      "hit@1": true,
+      "hit@5": true,
+      "rr": 1.0,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "pictet_st_mm_usd_p",
+          1
+        ],
+        [
+          "pictet_st_mm_usd_p",
+          3
+        ],
+        [
+          "pictet_st_mm_usd_p",
+          2
+        ]
+      ],
+      "top5_scores": [
+        0.7292522741597791,
+        0.6418640123311599,
+        0.6222983104878683
+      ],
+      "wrong_fund_chunks5": 0,
+      "detected_isins": [
+        "LU0128496485"
+      ],
+      "unknown_isins": [],
+      "matched": [
+        "pictet usd money market"
+      ],
+      "n_candidates": 23
+    },
+    {
+      "id": "dev-018",
+      "type": "descriptive",
+      "fund_named_by": "none",
+      "hit@1": true,
+      "hit@5": true,
+      "rr": 1.0,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "pictet_gold_i_usd",
+          1
+        ],
+        [
+          "pictet_gold_p_usd",
+          1
+        ],
+        [
+          "pictet_gold_i_usd",
+          3
+        ],
+        [
+          "pictet_gold_p_usd",
+          3
+        ],
+        [
+          "pictet_gold_i_usd",
+          2
+        ]
+      ],
+      "top5_scores": [
+        0.6345386013626644,
+        0.6323239906094493,
+        0.5806221026378164,
+        0.5800269414046436,
+        0.547633781842026
+      ],
+      "wrong_fund_chunks5": 0,
+      "detected_isins": [],
+      "unknown_isins": [],
+      "matched": [],
+      "n_candidates": 483
+    },
+    {
+      "id": "dev-019",
+      "type": "single_fact",
+      "fund_named_by": "none",
+      "hit@1": true,
+      "hit@5": true,
+      "rr": 1.0,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "pictet_st_mm_usd_p",
+          3
+        ],
+        [
+          "ishares_smi_ch_dis",
+          3
+        ],
+        [
+          "spdr_msci_world_small_cap_acc",
+          3
+        ],
+        [
+          "lo_ch_st_mm_chf_i_d",
+          3
+        ],
+        [
+          "pictet_st_mm_usd_p",
+          1
+        ]
+      ],
+      "top5_scores": [
+        0.5596819522571868,
+        0.5263447374631699,
+        0.5154348165805,
+        0.5119301709153121,
+        0.5110970221987944
+      ],
+      "wrong_fund_chunks5": 3,
+      "detected_isins": [],
+      "unknown_isins": [],
+      "matched": [],
+      "n_candidates": 483
+    },
+    {
+      "id": "dev-020",
+      "type": "descriptive",
+      "fund_named_by": "none",
+      "hit@1": true,
+      "hit@5": true,
+      "rr": 1.0,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "ishares_usd_treasury_1_3yr_dist",
+          1
+        ],
+        [
+          "ishares_usd_treasury_1_3yr_dist",
+          3
+        ],
+        [
+          "ishares_usd_treasury_1_3yr_dist",
+          2
+        ],
+        [
+          "vanguard_eur_corp_bond_eur_dist",
+          2
+        ],
+        [
+          "vanguard_global_agg_bond_eur_hedged_acc",
+          2
+        ]
+      ],
+      "top5_scores": [
+        0.6127844567830402,
+        0.536732835150955,
+        0.5365040975934483,
+        0.4580743369249223,
+        0.45557864746860355
+      ],
+      "wrong_fund_chunks5": 0,
+      "detected_isins": [],
+      "unknown_isins": [],
+      "matched": [],
+      "n_candidates": 483
+    },
+    {
+      "id": "dev-025",
+      "type": "descriptive",
+      "fund_named_by": "none",
+      "hit@1": true,
+      "hit@5": true,
+      "rr": 1.0,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "carmignac_investissement_a_eur_acc",
+          1
+        ],
+        [
+          "invesco_eqqq_nasdaq100_dist",
+          1
+        ],
+        [
+          "pictet_tr_atlas_i_eur",
+          1
+        ],
+        [
+          "spdr_msci_world_small_cap_acc",
+          1
+        ],
+        [
+          "vanguard_ftse_all_world_usd_acc",
+          1
+        ]
+      ],
+      "top5_scores": [
+        0.4866464677581539,
+        0.39412164814863054,
+        0.38717529906359477,
+        0.37467041377277066,
+        0.3712676528679797
+      ],
+      "wrong_fund_chunks5": 3,
+      "detected_isins": [],
+      "unknown_isins": [],
+      "matched": [],
+      "n_candidates": 483
+    },
+    {
+      "id": "dev-026",
+      "type": "descriptive",
+      "fund_named_by": "none",
+      "hit@1": false,
+      "hit@5": true,
+      "rr": 0.3333333333333333,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "pictet_tr_atlas_i_eur",
+          1
+        ],
+        [
+          "vanguard_global_agg_bond_eur_hedged_acc",
+          1
+        ],
+        [
+          "carmignac_patrimoine_a_eur_acc",
+          1
+        ],
+        [
+          "vanguard_global_agg_bond_eur_hedged_acc",
+          2
+        ],
+        [
+          "vanguard_eur_corp_bond_eur_dist",
+          1
+        ]
+      ],
+      "top5_scores": [
+        0.5379726020935467,
+        0.5344249877932397,
+        0.5141053526456317,
+        0.49693864955311384,
+        0.4968873327734278
+      ],
+      "wrong_fund_chunks5": 4,
+      "detected_isins": [],
+      "unknown_isins": [],
+      "matched": [],
+      "n_candidates": 483
+    },
+    {
+      "id": "dev-027",
+      "type": "table",
+      "fund_named_by": "name",
+      "hit@1": true,
+      "hit@5": true,
+      "rr": 1.0,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "ishares_usd_treasury_1_3yr_dist",
+          2
+        ],
+        [
+          "ishares_usd_treasury_1_3yr_dist",
+          3
+        ],
+        [
+          "ishares_usd_treasury_1_3yr_dist",
+          1
+        ]
+      ],
+      "top5_scores": [
+        0.7370152780984491,
+        0.6416921268132555,
+        0.6294642749357715
+      ],
+      "wrong_fund_chunks5": 0,
+      "detected_isins": [
+        "IE00B14X4S71"
+      ],
+      "unknown_isins": [],
+      "matched": [
+        "ishares $ treasury bond 1-3yr ucits etf"
+      ],
+      "n_candidates": 26
+    },
+    {
+      "id": "dev-028",
+      "type": "table",
+      "fund_named_by": "name",
+      "hit@1": true,
+      "hit@5": true,
+      "rr": 1.0,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "pictet_st_mm_usd_p",
+          3
+        ],
+        [
+          "pictet_st_mm_usd_p",
+          2
+        ],
+        [
+          "pictet_st_mm_usd_p",
+          1
+        ]
+      ],
+      "top5_scores": [
+        0.764544968996698,
+        0.6614534986429197,
+        0.6173178114307917
+      ],
+      "wrong_fund_chunks5": 0,
+      "detected_isins": [
+        "LU0128496485"
+      ],
+      "unknown_isins": [],
+      "matched": [
+        "pictet short-term money market usd"
+      ],
+      "n_candidates": 23
+    },
+    {
+      "id": "dev-029",
+      "type": "single_fact",
+      "fund_named_by": "short_name",
+      "hit@1": true,
+      "hit@5": true,
+      "rr": 1.0,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "carmignac_patrimoine_a_eur_acc",
+          2
+        ],
+        [
+          "carmignac_investissement_a_eur_acc",
+          2
+        ],
+        [
+          "carmignac_patrimoine_a_eur_acc",
+          1
+        ],
+        [
+          "carmignac_patrimoine_a_eur_acc",
+          3
+        ],
+        [
+          "carmignac_investissement_a_eur_acc",
+          1
+        ]
+      ],
+      "top5_scores": [
+        0.700148096547609,
+        0.6357966267184978,
+        0.6291333970536566,
+        0.6210798917355349,
+        0.6120032547670528
+      ],
+      "wrong_fund_chunks5": 0,
+      "detected_isins": [],
+      "unknown_isins": [],
+      "matched": [],
+      "n_candidates": 483
+    },
+    {
+      "id": "dev-030",
+      "type": "comparison",
+      "fund_named_by": "name",
+      "hit@1": false,
+      "hit@5": true,
+      "rr": 0.5,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "invesco_eqqq_nasdaq100_dist",
+          2
+        ],
+        [
+          "ishares_msci_world_usd_acc",
+          3
+        ],
+        [
+          "ishares_msci_world_usd_acc",
+          1
+        ],
+        [
+          "invesco_eqqq_nasdaq100_dist",
+          3
+        ],
+        [
+          "invesco_eqqq_nasdaq100_dist",
+          1
+        ]
+      ],
+      "top5_scores": [
+        0.5914126957665926,
+        0.5889101951322089,
+        0.5427664325920755,
+        0.5187907546895318,
+        0.5129473700045315
+      ],
+      "wrong_fund_chunks5": 0,
+      "detected_isins": [
+        "IE0032077012",
+        "IE00B4L5Y983"
+      ],
+      "unknown_isins": [],
+      "matched": [
+        "ishares core msci world ucits etf",
+        "invesco eqqq nasdaq-100 ucits etf"
+      ],
+      "n_candidates": 51
+    }
+  ]
+}
