@@ -11,7 +11,12 @@ index as distractors (rule in docs/experiments.md, "Step 2: retrieval on the
 
 Each result stores the top 5 distinct pages ("top5") and, in the same order,
 each page's score ("top5_scores"): the score of its best chunk, which is its
-first occurrence in the ranking.
+first occurrence in the ranking. "wrong_fund_top5" counts the top-5 pages whose
+kid_id is not in the question's gold.
+
+--detect runs kid_assistant.funds.detect on each question: if it finds share
+classes, only their chunks are ranked; an unknown ISIN gives an empty ranking
+(a miss); nothing found ranks every chunk, as without --detect.
 """
 
 import argparse
@@ -35,6 +40,7 @@ from kid_assistant.chunk import (
     with_header,
 )
 from kid_assistant.embed import DEFAULT_MODEL, embed, model_digest
+from kid_assistant.funds import ALIASES, Detection, detect, indexed_isins, load_aliases
 from kid_assistant.metrics import dedupe, hit_at_k, recall_at_k, reciprocal_rank
 from kid_assistant.retrieve import top_k
 
@@ -80,34 +86,62 @@ def page_scores(
     return best
 
 
+def candidate_rows(chunks: list[dict], detection: Detection | None) -> list[int]:
+    """Rows to rank: all, only the detected share classes, or none (unknown ISIN)."""
+    if detection is None:
+        return list(range(len(chunks)))
+    if detection.unknown_isins:
+        return []
+    if not detection.isins:
+        return list(range(len(chunks)))
+    wanted = set(detection.isins)
+    return [i for i, c in enumerate(chunks) if c["isin"] in wanted]
+
+
 def score(
     questions: list[dict],
     chunks: list[dict],
     doc_matrix: np.ndarray,
     query_matrix: np.ndarray,
+    detections: list[Detection] | None = None,
 ) -> list[dict]:
-    """Rank every chunk for every question and compute the metrics per question."""
+    """Rank the candidate chunks for every question and compute the metrics."""
+    if detections is None:
+        detections = [None] * len(questions)
     results = []
-    for question, query in zip(questions, query_matrix, strict=True):
-        idx, scores = top_k(query, doc_matrix, k=len(chunks))
+    for question, query, detection in zip(
+        questions, query_matrix, detections, strict=True
+    ):
+        rows = candidate_rows(chunks, detection)
+        if rows:
+            sub, scores = top_k(query, doc_matrix[rows], k=len(rows))
+            idx = [rows[j] for j in sub]
+        else:
+            idx, scores = [], np.array([])
         ranked = [(chunks[i]["kid_id"], chunks[i]["page"]) for i in idx]
         best = page_scores(ranked, scores)
         top5 = dedupe(ranked)[:5]
         gold = gold_of(question)
+        gold_kids = {kid_id for kid_id, _ in gold}
         match = question.get("evidence_match", "each_kid")
-        results.append(
-            {
-                "id": question["id"],
-                "type": question["type"],
-                "fund_named_by": question["fund_named_by"],
-                "hit@1": hit_at_k(ranked, gold, 1, match),
-                "hit@5": hit_at_k(ranked, gold, 5, match),
-                "rr": reciprocal_rank(ranked, gold, match),
-                "recall@5": recall_at_k(ranked, gold, 5, match),
-                "top5": top5,
-                "top5_scores": [best[p] for p in top5],
-            }
-        )
+        result = {
+            "id": question["id"],
+            "type": question["type"],
+            "fund_named_by": question["fund_named_by"],
+            "hit@1": hit_at_k(ranked, gold, 1, match),
+            "hit@5": hit_at_k(ranked, gold, 5, match),
+            "rr": reciprocal_rank(ranked, gold, match),
+            "recall@5": recall_at_k(ranked, gold, 5, match),
+            "top5": top5,
+            "top5_scores": [best[p] for p in top5],
+            "wrong_fund_top5": sum(kid_id not in gold_kids for kid_id, _ in top5),
+        }
+        if detection is not None:
+            result["detected_isins"] = list(detection.isins)
+            result["unknown_isins"] = list(detection.unknown_isins)
+            result["matched"] = list(detection.matched)
+            result["n_candidates"] = len(rows)
+        results.append(result)
     return results
 
 
@@ -128,6 +162,9 @@ def summarise(results: list[dict]) -> dict:
         summary[key] = {"count": count, "rate": count / n, "wilson95": [low, high]}
     summary["mrr"] = sum(r["rr"] for r in results) / n
     summary["recall@5"] = sum(r["recall@5"] for r in results) / n
+    summary["wrong_fund_top5_questions"] = sum(
+        r["wrong_fund_top5"] > 0 for r in results
+    )
     groups = defaultdict(list)
     for r in results:
         groups[r["fund_named_by"]].append(r)
@@ -154,12 +191,16 @@ def git_state() -> dict:
 
 def print_report(results: list[dict], summary: dict) -> None:
     for r in results:
-        top1 = "{} p{}".format(*r["top5"][0])
-        margin = r["top5_scores"][0] - r["top5_scores"][1]
+        top1 = "{} p{}".format(*r["top5"][0]) if r["top5"] else "none"
+        scores = r["top5_scores"]
+        margin = f"{scores[0] - scores[1]:.3f}" if len(scores) > 1 else "-"
+        score = f"{scores[0]:.3f}" if scores else "-"
+        filtered = "filtered" if r.get("detected_isins") else ""
         print(
             f"{r['id']}  {r['fund_named_by']:<10} hit@1 {int(r['hit@1'])}  "
             f"hit@5 {int(r['hit@5'])}  rr {r['rr']:.2f}  top1 {top1}  "
-            f"score {r['top5_scores'][0]:.3f}  margin {margin:.3f}"
+            f"score {score}  margin {margin}  wrong {r['wrong_fund_top5']}  "
+            f"{filtered}"
         )
     n = summary["n"]
     for key in ("hit@1", "hit@5"):
@@ -167,6 +208,10 @@ def print_report(results: list[dict], summary: dict) -> None:
         low, high = s["wilson95"]
         print(f"{key}: {s['count']}/{n}  (95% Wilson {low:.0%} to {high:.0%})")
     print(f"MRR: {summary['mrr']:.3f}   recall@5: {summary['recall@5']:.3f}")
+    print(
+        f"questions with a wrong fund in the top 5: "
+        f"{summary['wrong_fund_top5_questions']}/{n}"
+    )
     for name, g in summary["by_fund_named_by"].items():
         print(
             f"  named by {name:<10} n={g['n']}  hit@1 {g['hit@1']}  hit@5 {g['hit@5']}"
@@ -187,6 +232,11 @@ def main() -> None:
         default=None,
         help="also index the KIDs of this split, as distractors only",
     )
+    parser.add_argument(
+        "--detect",
+        action="store_true",
+        help="filter on the share classes detected in the question",
+    )
     args = parser.parse_args()
 
     run_path = RUNS / f"{args.run}.json"
@@ -206,10 +256,15 @@ def main() -> None:
     texts = [with_header(c) if args.header else c["text"] for c in chunks]
     doc_matrix = embed(texts, "document", model=args.model)
     query_matrix = embed([q["question"] for q in questions], "query", model=args.model)
-    results = score(questions, chunks, doc_matrix, query_matrix)
+    detections = None
+    if args.detect:
+        aliases = load_aliases(ALIASES, MANIFEST)
+        known = indexed_isins(MANIFEST, splits)
+        detections = [detect(q["question"], aliases, known) for q in questions]
+    results = score(questions, chunks, doc_matrix, query_matrix, detections)
     summary = summarise(results)
     print(
-        f"chunker {args.chunker}, header {args.header}, "
+        f"chunker {args.chunker}, header {args.header}, detect {args.detect}, "
         f"splits {'+'.join(splits)}, {len(kids)} KIDs, {len(chunks)} chunks"
     )
     print_report(results, summary)
@@ -229,6 +284,9 @@ def main() -> None:
     if args.chunker == "fixed":
         config["fixed_size"] = FIXED_SIZE
         config["fixed_overlap"] = FIXED_OVERLAP
+    config["detect"] = args.detect
+    if args.detect:
+        config["aliases_sha256"] = sha256(ALIASES)
     run = {
         "run": args.run,
         "date": datetime.now(UTC).isoformat(timespec="seconds"),
