@@ -1,0 +1,1100 @@
+{
+  "run": "fixed_embeddinggemma_header_20kids_q30_nodetect_hybrid",
+  "date": "2026-12-15T11:11:42+00:00",
+  "git": {
+    "commit": "c442342fbc9c9810a4ed419e7b6cf7acc0db8a13",
+    "dirty": false
+  },
+  "config": {
+    "embedding_model": "embeddinggemma",
+    "model_digest": "85462619ee721b466c5927d109d4cb765861907d5417b9109caebc4e614679f1",
+    "chunker": "fixed",
+    "header": true,
+    "indexed_splits": [
+      "dev",
+      "test"
+    ],
+    "n_kids": 20,
+    "n_chunks": 483,
+    "questions_sha256": "c4add9a6ea16c9b1f689ef6dc11b3bf06d39a15f53b40a30b997aff7adb23be2",
+    "manifest_sha256": "ed51b9656bd5af8f90e1c0610dab5c7200e66a4119666800ae36c526114a1efa",
+    "fixed_size": 800,
+    "fixed_overlap": 200,
+    "detect": false,
+    "retriever": "hybrid",
+    "bm25": {
+      "bm25s_version": "0.3.17",
+      "k1": 1.5,
+      "b": 0.75,
+      "method": "lucene",
+      "indexed_text": "header and chunk"
+    },
+    "rrf_k": 60
+  },
+  "summary": {
+    "n": 26,
+    "hit@1": {
+      "count": 22,
+      "rate": 0.8461538461538461,
+      "wilson95": [
+        0.6646841558168644,
+        0.9385006600107053
+      ]
+    },
+    "hit@5": {
+      "count": 26,
+      "rate": 1.0,
+      "wilson95": [
+        0.8712669561953784,
+        1.0000000000000002
+      ]
+    },
+    "mrr": 0.907051282051282,
+    "recall@5": 1.0,
+    "wrong_fund_chunks5_questions": 17,
+    "single_fund": {
+      "n": 25,
+      "hit@1": 22,
+      "hit@5": 25,
+      "mrr": 0.9333333333333332
+    },
+    "by_fund_named_by": {
+      "isin": {
+        "n": 5,
+        "hit@1": 5,
+        "hit@5": 5
+      },
+      "name": {
+        "n": 9,
+        "hit@1": 6,
+        "hit@5": 9
+      },
+      "none": {
+        "n": 6,
+        "hit@1": 5,
+        "hit@5": 6
+      },
+      "short_name": {
+        "n": 6,
+        "hit@1": 6,
+        "hit@5": 6
+      }
+    }
+  },
+  "results": [
+    {
+      "id": "dev-001",
+      "type": "single_fact",
+      "fund_named_by": "isin",
+      "hit@1": true,
+      "hit@5": true,
+      "rr": 1.0,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "pictet_st_mm_usd_p",
+          3
+        ],
+        [
+          "pictet_st_mm_usd_p",
+          2
+        ],
+        [
+          "mirabaud_equities_swiss_small_mid_a_chf",
+          3
+        ],
+        [
+          "lo_ch_st_mm_chf_i_d",
+          3
+        ],
+        [
+          "mirabaud_multi_assets_flexible_nh_usd",
+          3
+        ]
+      ],
+      "top5_scores": [
+        0.03278688524590164,
+        0.02946912242686891,
+        0.027777777777777776,
+        0.026515151515151516,
+        0.026153846153846153
+      ],
+      "wrong_fund_chunks5": 1
+    },
+    {
+      "id": "dev-002",
+      "type": "single_fact",
+      "fund_named_by": "short_name",
+      "hit@1": true,
+      "hit@5": true,
+      "rr": 1.0,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "carmignac_patrimoine_a_eur_acc",
+          3
+        ],
+        [
+          "carmignac_patrimoine_a_eur_acc",
+          2
+        ],
+        [
+          "carmignac_investissement_a_eur_acc",
+          3
+        ],
+        [
+          "carmignac_patrimoine_a_eur_acc",
+          1
+        ],
+        [
+          "carmignac_investissement_a_eur_acc",
+          2
+        ]
+      ],
+      "top5_scores": [
+        0.03278688524590164,
+        0.03225806451612903,
+        0.03125763125763126,
+        0.029709507042253523,
+        0.02371967654986523
+      ],
+      "wrong_fund_chunks5": 1
+    },
+    {
+      "id": "dev-003",
+      "type": "descriptive",
+      "fund_named_by": "none",
+      "hit@1": true,
+      "hit@5": true,
+      "rr": 1.0,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "invesco_eqqq_nasdaq100_dist",
+          1
+        ],
+        [
+          "invesco_eqqq_nasdaq100_dist",
+          3
+        ],
+        [
+          "invesco_eqqq_nasdaq100_dist",
+          2
+        ],
+        [
+          "ishares_smi_ch_dis",
+          1
+        ],
+        [
+          "ishares_msci_world_usd_acc",
+          1
+        ]
+      ],
+      "top5_scores": [
+        0.03252247488101534,
+        0.02803921568627451,
+        0.026785714285714288,
+        0.02345679012345679,
+        0.02272150291952272
+      ],
+      "wrong_fund_chunks5": 0
+    },
+    {
+      "id": "dev-004",
+      "type": "descriptive",
+      "fund_named_by": "name",
+      "hit@1": false,
+      "hit@5": true,
+      "rr": 0.5,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "spdr_msci_world_small_cap_acc",
+          1
+        ],
+        [
+          "ishares_msci_world_usd_acc",
+          1
+        ],
+        [
+          "ishares_msci_world_usd_acc",
+          3
+        ],
+        [
+          "ishares_msci_world_usd_acc",
+          2
+        ],
+        [
+          "spdr_msci_world_small_cap_acc",
+          2
+        ]
+      ],
+      "top5_scores": [
+        0.031544957774465976,
+        0.0315136476426799,
+        0.02736726874657909,
+        0.027364110201042444,
+        0.024016563146997932
+      ],
+      "wrong_fund_chunks5": 1
+    },
+    {
+      "id": "dev-005",
+      "type": "disambiguation",
+      "fund_named_by": "name",
+      "hit@1": true,
+      "hit@5": true,
+      "rr": 1.0,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "pictet_gold_p_usd",
+          3
+        ],
+        [
+          "pictet_gold_i_usd",
+          3
+        ],
+        [
+          "pictet_tr_atlas_i_eur",
+          3
+        ],
+        [
+          "pictet_st_mm_usd_p",
+          3
+        ],
+        [
+          "pictet_gold_p_usd",
+          2
+        ]
+      ],
+      "top5_scores": [
+        0.03252247488101534,
+        0.03252247488101534,
+        0.027205882352941177,
+        0.027031963470319637,
+        0.026992753623188405
+      ],
+      "wrong_fund_chunks5": 2
+    },
+    {
+      "id": "dev-006",
+      "type": "disambiguation",
+      "fund_named_by": "name",
+      "hit@1": true,
+      "hit@5": true,
+      "rr": 1.0,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "pictet_gold_i_usd",
+          3
+        ],
+        [
+          "pictet_gold_p_usd",
+          3
+        ],
+        [
+          "pictet_tr_atlas_i_eur",
+          3
+        ],
+        [
+          "vaneck_gold_miners_usd_a",
+          3
+        ],
+        [
+          "pictet_st_mm_usd_p",
+          3
+        ]
+      ],
+      "top5_scores": [
+        0.03278688524590164,
+        0.03225806451612903,
+        0.028790389395194696,
+        0.028531243721117136,
+        0.028083267871170464
+      ],
+      "wrong_fund_chunks5": 3
+    },
+    {
+      "id": "dev-007",
+      "type": "disambiguation",
+      "fund_named_by": "isin",
+      "hit@1": true,
+      "hit@5": true,
+      "rr": 1.0,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "pictet_gold_p_usd",
+          3
+        ],
+        [
+          "pictet_gold_i_usd",
+          3
+        ],
+        [
+          "lo_ch_st_mm_chf_i_d",
+          3
+        ],
+        [
+          "pictet_st_mm_usd_p",
+          3
+        ],
+        [
+          "carmignac_investissement_a_eur_acc",
+          3
+        ]
+      ],
+      "top5_scores": [
+        0.03278688524590164,
+        0.031754032258064516,
+        0.03057889822595705,
+        0.028693528693528692,
+        0.027884615384615386
+      ],
+      "wrong_fund_chunks5": 3
+    },
+    {
+      "id": "dev-008",
+      "type": "disambiguation",
+      "fund_named_by": "short_name",
+      "hit@1": true,
+      "hit@5": true,
+      "rr": 1.0,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "carmignac_investissement_a_eur_acc",
+          3
+        ],
+        [
+          "carmignac_patrimoine_a_eur_acc",
+          3
+        ],
+        [
+          "carmignac_investissement_a_eur_acc",
+          2
+        ],
+        [
+          "carmignac_investissement_a_eur_acc",
+          1
+        ],
+        [
+          "carmignac_patrimoine_a_eur_acc",
+          2
+        ]
+      ],
+      "top5_scores": [
+        0.032266458495966696,
+        0.031754032258064516,
+        0.029631255487269532,
+        0.027809742999616416,
+        0.02215973003374578
+      ],
+      "wrong_fund_chunks5": 1
+    },
+    {
+      "id": "dev-009",
+      "type": "disambiguation",
+      "fund_named_by": "isin",
+      "hit@1": true,
+      "hit@5": true,
+      "rr": 1.0,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "carmignac_patrimoine_a_eur_acc",
+          3
+        ],
+        [
+          "ishares_smi_ch_dis",
+          3
+        ],
+        [
+          "lo_ch_st_mm_chf_i_d",
+          3
+        ],
+        [
+          "pictet_tr_atlas_i_eur",
+          3
+        ],
+        [
+          "carmignac_investissement_a_eur_acc",
+          3
+        ]
+      ],
+      "top5_scores": [
+        0.03278688524590164,
+        0.030834914611005692,
+        0.029236022193768675,
+        0.02877846790890269,
+        0.028371628371628373
+      ],
+      "wrong_fund_chunks5": 4
+    },
+    {
+      "id": "dev-010",
+      "type": "table",
+      "fund_named_by": "name",
+      "hit@1": true,
+      "hit@5": true,
+      "rr": 1.0,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "carmignac_investissement_a_eur_acc",
+          2
+        ],
+        [
+          "carmignac_patrimoine_a_eur_acc",
+          2
+        ],
+        [
+          "carmignac_investissement_a_eur_acc",
+          3
+        ],
+        [
+          "spdr_msci_world_small_cap_acc",
+          2
+        ],
+        [
+          "invesco_eqqq_nasdaq100_dist",
+          2
+        ]
+      ],
+      "top5_scores": [
+        0.03278688524590164,
+        0.03149801587301587,
+        0.0264301860545992,
+        0.024676040805073064,
+        0.022902603664416585
+      ],
+      "wrong_fund_chunks5": 2
+    },
+    {
+      "id": "dev-011",
+      "type": "table",
+      "fund_named_by": "short_name",
+      "hit@1": true,
+      "hit@5": true,
+      "rr": 1.0,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "ishares_msci_world_usd_acc",
+          2
+        ],
+        [
+          "spdr_msci_world_small_cap_acc",
+          2
+        ],
+        [
+          "ishares_usd_treasury_1_3yr_dist",
+          2
+        ],
+        [
+          "ishares_smi_ch_dis",
+          2
+        ],
+        [
+          "vanguard_ftse_all_world_usd_acc",
+          2
+        ]
+      ],
+      "top5_scores": [
+        0.03252247488101534,
+        0.031754032258064516,
+        0.031009615384615385,
+        0.030309988518943745,
+        0.028790389395194696
+      ],
+      "wrong_fund_chunks5": 3
+    },
+    {
+      "id": "dev-012",
+      "type": "single_fact",
+      "fund_named_by": "name",
+      "hit@1": true,
+      "hit@5": true,
+      "rr": 1.0,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "ishares_usd_treasury_1_3yr_dist",
+          3
+        ],
+        [
+          "ishares_usd_treasury_1_3yr_dist",
+          1
+        ],
+        [
+          "ishares_usd_treasury_1_3yr_dist",
+          2
+        ],
+        [
+          "vanguard_eur_corp_bond_eur_dist",
+          3
+        ],
+        [
+          "ishares_msci_world_usd_acc",
+          3
+        ]
+      ],
+      "top5_scores": [
+        0.03225806451612903,
+        0.03131881575727918,
+        0.027205882352941177,
+        0.02452153110047847,
+        0.024422933730454205
+      ],
+      "wrong_fund_chunks5": 0
+    },
+    {
+      "id": "dev-013",
+      "type": "single_fact",
+      "fund_named_by": "isin",
+      "hit@1": true,
+      "hit@5": true,
+      "rr": 1.0,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "ishares_usd_treasury_1_3yr_dist",
+          2
+        ],
+        [
+          "ishares_usd_treasury_1_3yr_dist",
+          1
+        ],
+        [
+          "carmignac_patrimoine_a_eur_acc",
+          2
+        ],
+        [
+          "ishares_msci_world_usd_acc",
+          2
+        ],
+        [
+          "ishares_usd_treasury_1_3yr_dist",
+          3
+        ]
+      ],
+      "top5_scores": [
+        0.03252247488101534,
+        0.027579737335834898,
+        0.026399331662489554,
+        0.02552166934189406,
+        0.024250440917107582
+      ],
+      "wrong_fund_chunks5": 0
+    },
+    {
+      "id": "dev-014",
+      "type": "single_fact",
+      "fund_named_by": "isin",
+      "hit@1": true,
+      "hit@5": true,
+      "rr": 1.0,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "invesco_eqqq_nasdaq100_dist",
+          2
+        ],
+        [
+          "vanguard_eur_corp_bond_eur_dist",
+          3
+        ],
+        [
+          "vanguard_global_agg_bond_eur_hedged_acc",
+          3
+        ],
+        [
+          "ishares_usd_treasury_1_3yr_dist",
+          3
+        ],
+        [
+          "ishares_msci_world_usd_acc",
+          3
+        ]
+      ],
+      "top5_scores": [
+        0.03278688524590164,
+        0.03125763125763126,
+        0.0304147465437788,
+        0.03007688828584351,
+        0.029411764705882353
+      ],
+      "wrong_fund_chunks5": 4
+    },
+    {
+      "id": "dev-015",
+      "type": "descriptive",
+      "fund_named_by": "short_name",
+      "hit@1": true,
+      "hit@5": true,
+      "rr": 1.0,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "invesco_eqqq_nasdaq100_dist",
+          3
+        ],
+        [
+          "invesco_eqqq_nasdaq100_dist",
+          2
+        ],
+        [
+          "invesco_eqqq_nasdaq100_dist",
+          1
+        ],
+        [
+          "vaneck_gold_miners_usd_a",
+          3
+        ],
+        [
+          "ishares_msci_world_usd_acc",
+          3
+        ]
+      ],
+      "top5_scores": [
+        0.03278688524590164,
+        0.031009615384615385,
+        0.02817460317460317,
+        0.026736111111111113,
+        0.026399331662489554
+      ],
+      "wrong_fund_chunks5": 0
+    },
+    {
+      "id": "dev-016",
+      "type": "descriptive",
+      "fund_named_by": "name",
+      "hit@1": false,
+      "hit@5": true,
+      "rr": 0.5,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "pictet_st_mm_usd_p",
+          1
+        ],
+        [
+          "pictet_st_mm_usd_p",
+          2
+        ],
+        [
+          "pictet_st_mm_usd_p",
+          3
+        ],
+        [
+          "pictet_gold_i_usd",
+          2
+        ],
+        [
+          "pictet_gold_p_usd",
+          2
+        ]
+      ],
+      "top5_scores": [
+        0.032018442622950824,
+        0.031544957774465976,
+        0.028790389395194696,
+        0.02369989165763814,
+        0.02285714285714286
+      ],
+      "wrong_fund_chunks5": 0
+    },
+    {
+      "id": "dev-017",
+      "type": "descriptive",
+      "fund_named_by": "short_name",
+      "hit@1": true,
+      "hit@5": true,
+      "rr": 1.0,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "pictet_st_mm_usd_p",
+          1
+        ],
+        [
+          "pictet_st_mm_usd_p",
+          3
+        ],
+        [
+          "pictet_st_mm_usd_p",
+          2
+        ],
+        [
+          "pictet_gold_i_usd",
+          1
+        ],
+        [
+          "pictet_gold_p_usd",
+          1
+        ]
+      ],
+      "top5_scores": [
+        0.032266458495966696,
+        0.029877369007803793,
+        0.02758751902587519,
+        0.023558758314855877,
+        0.022730207929742993
+      ],
+      "wrong_fund_chunks5": 0
+    },
+    {
+      "id": "dev-018",
+      "type": "descriptive",
+      "fund_named_by": "none",
+      "hit@1": true,
+      "hit@5": true,
+      "rr": 1.0,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "pictet_gold_i_usd",
+          1
+        ],
+        [
+          "pictet_gold_p_usd",
+          1
+        ],
+        [
+          "pictet_gold_i_usd",
+          3
+        ],
+        [
+          "pictet_gold_p_usd",
+          3
+        ],
+        [
+          "pictet_gold_i_usd",
+          2
+        ]
+      ],
+      "top5_scores": [
+        0.03278688524590164,
+        0.03225806451612903,
+        0.029850746268656716,
+        0.029411764705882353,
+        0.0259915611814346
+      ],
+      "wrong_fund_chunks5": 0
+    },
+    {
+      "id": "dev-019",
+      "type": "single_fact",
+      "fund_named_by": "none",
+      "hit@1": true,
+      "hit@5": true,
+      "rr": 1.0,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "pictet_st_mm_usd_p",
+          3
+        ],
+        [
+          "ishares_smi_ch_dis",
+          3
+        ],
+        [
+          "ishares_msci_world_usd_acc",
+          3
+        ],
+        [
+          "ishares_usd_treasury_1_3yr_dist",
+          3
+        ],
+        [
+          "pictet_st_mm_usd_p",
+          2
+        ]
+      ],
+      "top5_scores": [
+        0.031544957774465976,
+        0.03021353930031804,
+        0.030158730158730156,
+        0.029709507042253523,
+        0.02819138376017471
+      ],
+      "wrong_fund_chunks5": 3
+    },
+    {
+      "id": "dev-020",
+      "type": "descriptive",
+      "fund_named_by": "none",
+      "hit@1": true,
+      "hit@5": true,
+      "rr": 1.0,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "ishares_usd_treasury_1_3yr_dist",
+          1
+        ],
+        [
+          "vanguard_global_agg_bond_eur_hedged_acc",
+          1
+        ],
+        [
+          "vanguard_eur_corp_bond_eur_dist",
+          1
+        ],
+        [
+          "vanguard_ftse_all_world_usd_acc",
+          1
+        ],
+        [
+          "vanguard_ftse_em_usd_acc",
+          1
+        ]
+      ],
+      "top5_scores": [
+        0.03278688524590164,
+        0.027623285131627734,
+        0.025625000000000002,
+        0.025451688923802042,
+        0.025122549019607844
+      ],
+      "wrong_fund_chunks5": 2
+    },
+    {
+      "id": "dev-025",
+      "type": "descriptive",
+      "fund_named_by": "none",
+      "hit@1": true,
+      "hit@5": true,
+      "rr": 1.0,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "carmignac_investissement_a_eur_acc",
+          1
+        ],
+        [
+          "vanguard_eur_corp_bond_eur_dist",
+          1
+        ],
+        [
+          "mirabaud_multi_assets_flexible_ah_usd",
+          1
+        ],
+        [
+          "mirabaud_multi_assets_flexible_nh_usd",
+          1
+        ],
+        [
+          "ishares_msci_world_usd_acc",
+          1
+        ]
+      ],
+      "top5_scores": [
+        0.03278688524590164,
+        0.02690100430416069,
+        0.02674825174825175,
+        0.025460793502030614,
+        0.024039829302987197
+      ],
+      "wrong_fund_chunks5": 3
+    },
+    {
+      "id": "dev-026",
+      "type": "descriptive",
+      "fund_named_by": "none",
+      "hit@1": false,
+      "hit@5": true,
+      "rr": 0.3333333333333333,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "pictet_tr_atlas_i_eur",
+          1
+        ],
+        [
+          "vanguard_global_agg_bond_eur_hedged_acc",
+          1
+        ],
+        [
+          "carmignac_patrimoine_a_eur_acc",
+          1
+        ],
+        [
+          "vanguard_global_agg_bond_eur_hedged_acc",
+          2
+        ],
+        [
+          "ishares_usd_treasury_1_3yr_dist",
+          1
+        ]
+      ],
+      "top5_scores": [
+        0.032018442622950824,
+        0.03200204813108039,
+        0.03200204813108039,
+        0.02900988017658188,
+        0.0264957264957265
+      ],
+      "wrong_fund_chunks5": 3
+    },
+    {
+      "id": "dev-027",
+      "type": "table",
+      "fund_named_by": "name",
+      "hit@1": true,
+      "hit@5": true,
+      "rr": 1.0,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "ishares_usd_treasury_1_3yr_dist",
+          2
+        ],
+        [
+          "ishares_msci_world_usd_acc",
+          2
+        ],
+        [
+          "vanguard_eur_corp_bond_eur_dist",
+          2
+        ],
+        [
+          "vanguard_global_agg_bond_eur_hedged_acc",
+          2
+        ],
+        [
+          "ishares_smi_ch_dis",
+          2
+        ]
+      ],
+      "top5_scores": [
+        0.03278688524590164,
+        0.028531243721117136,
+        0.027432808155699723,
+        0.026916221033868093,
+        0.026263297872340427
+      ],
+      "wrong_fund_chunks5": 2
+    },
+    {
+      "id": "dev-028",
+      "type": "table",
+      "fund_named_by": "name",
+      "hit@1": true,
+      "hit@5": true,
+      "rr": 1.0,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "pictet_st_mm_usd_p",
+          3
+        ],
+        [
+          "pictet_st_mm_usd_p",
+          2
+        ],
+        [
+          "pictet_st_mm_usd_p",
+          1
+        ],
+        [
+          "pictet_gold_i_usd",
+          3
+        ],
+        [
+          "pictet_gold_p_usd",
+          3
+        ]
+      ],
+      "top5_scores": [
+        0.03278688524590164,
+        0.030776515151515152,
+        0.02904040404040404,
+        0.027912386121341344,
+        0.027313266443701224
+      ],
+      "wrong_fund_chunks5": 0
+    },
+    {
+      "id": "dev-029",
+      "type": "single_fact",
+      "fund_named_by": "short_name",
+      "hit@1": true,
+      "hit@5": true,
+      "rr": 1.0,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "carmignac_patrimoine_a_eur_acc",
+          2
+        ],
+        [
+          "carmignac_investissement_a_eur_acc",
+          2
+        ],
+        [
+          "carmignac_patrimoine_a_eur_acc",
+          1
+        ],
+        [
+          "carmignac_patrimoine_a_eur_acc",
+          3
+        ],
+        [
+          "pictet_tr_atlas_i_eur",
+          2
+        ]
+      ],
+      "top5_scores": [
+        0.03252247488101534,
+        0.031099324975891997,
+        0.025195618153364633,
+        0.023414503612523417,
+        0.023328734478866173
+      ],
+      "wrong_fund_chunks5": 1
+    },
+    {
+      "id": "dev-030",
+      "type": "comparison",
+      "fund_named_by": "name",
+      "hit@1": false,
+      "hit@5": true,
+      "rr": 0.25,
+      "recall@5": 1.0,
+      "top5": [
+        [
+          "invesco_eqqq_nasdaq100_dist",
+          2
+        ],
+        [
+          "invesco_eqqq_nasdaq100_dist",
+          3
+        ],
+        [
+          "invesco_eqqq_nasdaq100_dist",
+          1
+        ],
+        [
+          "ishares_msci_world_usd_acc",
+          3
+        ],
+        [
+          "ishares_msci_world_usd_acc",
+          1
+        ]
+      ],
+      "top5_scores": [
+        0.030303030303030304,
+        0.029571646010002173,
+        0.028958333333333336,
+        0.02821869488536155,
+        0.026973565905412694
+      ],
+      "wrong_fund_chunks5": 0
+    }
+  ]
+}
