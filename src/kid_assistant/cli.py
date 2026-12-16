@@ -17,7 +17,13 @@ import chromadb
 
 from kid_assistant.chunk import chunk_kids, load_kids, with_header
 from kid_assistant.embed import DEFAULT_MODEL, embed, model_digest
-from kid_assistant.index import INDEX_DIR, build_index, collection_name, search
+from kid_assistant.index import (
+    INDEX_DIR,
+    build_index,
+    collection_name,
+    search,
+    top_chunks,
+)
 
 MANIFEST = Path("data/manifest.csv")
 SPLITS = ("dev", "test")  # the 20 English KIDs; fr_stretch stays out
@@ -31,26 +37,6 @@ SNIPPET = 120
 def fail(message: str) -> NoReturn:
     print(f"kid: {message}", file=sys.stderr)
     sys.exit(2)
-
-
-def top_chunks(collection, ranked: list[tuple[str, float]], k: int) -> list[dict]:
-    """The first k ranked ids with their metadata and text, in ranking order.
-
-    collection.get does not promise any order, so results are re-ordered by id.
-    """
-    best = ranked[:k]
-    if not best:
-        return []
-    got = collection.get(
-        ids=[chunk_id for chunk_id, _ in best], include=["metadatas", "documents"]
-    )
-    by_id = {
-        chunk_id: {**meta, "text": text}
-        for chunk_id, meta, text in zip(
-            got["ids"], got["metadatas"], got["documents"], strict=True
-        )
-    }
-    return [{**by_id[chunk_id], "score": score} for chunk_id, score in best]
 
 
 def format_hit(rank: int, hit: dict) -> str:

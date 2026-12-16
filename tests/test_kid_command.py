@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from kid_assistant import cli
-from kid_assistant.index import build_index
+from kid_assistant.index import build_index, top_chunks
 
 
 def chunk(kid_id, page, isin, fund, text):
@@ -45,7 +45,7 @@ def built(client, monkeypatch):
 def test_top_chunks_follow_the_ranking_not_the_insertion_order(client):
     collection = build_index(client, "top_chunks", CHUNKS, VECTORS, "m", "d")
     ranked = [("b:000", 0.9), ("a:001", 0.5), ("a:000", 0.1)]
-    hits = cli.top_chunks(collection, ranked, k=3)
+    hits = top_chunks(collection, ranked, k=3)
     assert [(h["kid_id"], h["page"], h["score"]) for h in hits] == [
         ("b", 3, 0.9),
         ("a", 2, 0.5),
@@ -57,8 +57,8 @@ def test_top_chunks_follow_the_ranking_not_the_insertion_order(client):
 def test_top_chunks_keeps_only_k(client):
     collection = build_index(client, "top_chunks", CHUNKS, VECTORS, "m", "d")
     ranked = [("b:000", 0.9), ("a:001", 0.5), ("a:000", 0.1)]
-    assert len(cli.top_chunks(collection, ranked, k=2)) == 2
-    assert cli.top_chunks(collection, [], k=2) == []
+    assert len(top_chunks(collection, ranked, k=2)) == 2
+    assert top_chunks(collection, [], k=2) == []
 
 
 def test_format_hit_names_fund_class_page_and_score():

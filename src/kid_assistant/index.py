@@ -1,4 +1,4 @@
-"""Store chunk vectors in Chroma and rank them for a query vector.
+"""Store chunk vectors in Chroma, rank them for a query vector, fetch the best.
 
 Vectors are computed outside (embed.py) and passed in, as for top_k, so the
 same vectors can be checked against NumPy and tests need no Ollama.
@@ -111,3 +111,23 @@ def search(
     if not ranked:
         warnings.warn(f"no chunk matched the filter {isin_filter(isins)}")
     return ranked
+
+
+def top_chunks(collection, ranked: list[tuple[str, float]], k: int) -> list[dict]:
+    """The first k ranked ids with their metadata and text, in ranking order.
+
+    collection.get does not promise any order, so results are re-ordered by id.
+    """
+    best = ranked[:k]
+    if not best:
+        return []
+    got = collection.get(
+        ids=[chunk_id for chunk_id, _ in best], include=["metadatas", "documents"]
+    )
+    by_id = {
+        chunk_id: {**meta, "text": text}
+        for chunk_id, meta, text in zip(
+            got["ids"], got["metadatas"], got["documents"], strict=True
+        )
+    }
+    return [{**by_id[chunk_id], "score": score} for chunk_id, score in best]

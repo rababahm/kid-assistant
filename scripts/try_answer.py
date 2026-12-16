@@ -20,11 +20,11 @@ from pydantic import ValidationError
 
 from kid_assistant.answer import Answer, check_answer
 from kid_assistant.ask import SYSTEM, build_user
-from kid_assistant.cli import COLLECTION, top_chunks
+from kid_assistant.cli import COLLECTION
 from kid_assistant.cli import MODEL as EMBED_MODEL
 from kid_assistant.embed import embed, model_digest
 from kid_assistant.extract import MODEL, OPTIONS
-from kid_assistant.index import INDEX_DIR, search
+from kid_assistant.index import INDEX_DIR, search, top_chunks
 
 QUESTIONS = Path("questions/dev.jsonl")
 
