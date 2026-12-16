@@ -555,3 +555,57 @@ rerun on the test questions in week 8.
 **Limits.** 26 questions; a difference of one question is noise, so the decision rests
 on "no evidence of a gain, and extra complexity", not on hybrid being proven worse. Two
 of the six new questions were built for keyword retrieval and one against it. In-sample.
+
+## Step 2: `kid ask` end to end (week 4, task 6, 16 Dec 2026)
+
+**Pipeline** (`src/kid_assistant/ask.py`, `cli.py`; commits `8759e02` to `814fd08`).
+`funds.detect` first; an ISIN not in the index gives the fixed refusal without any
+model call. Then dense search filtered on the detected ISINs (no filter when none is
+detected), top 5 chunks, the structured `Answer` with the prompt of 9 Dec, and
+`check_answer` (rule A). The prompt moved from `scripts/try_answer.py` into `ask.py`
+as a pure move: `try_answer.py dev-005`, free text and structured, gave identical
+output before and after (timing line excluded); so did the move of `top_chunks` into
+`index.py` (`1cf1eab`). Tests: `tests/test_ask.py` (11) and 7 new tests in
+`tests/test_kid_command.py`, each file checked against planted bugs (no filter, no
+unknown-ISIN guard, reversed chunk order, answer used without the check, trace
+opened for writing instead of appending, dropped citations on stdout).
+
+**Trace.** One JSON line per call in `traces/ask.jsonl` (ignored by Git): question,
+detection, retrieved chunks (kid_id, ISIN, page, section, score), the user message,
+the raw reply, the checked answer with dropped citations and their reasons, error,
+token counts, timings, and the configuration: both model digests, options,
+collection, k, retriever, matching rule, sha256 of the system prompt, Ollama server
+version (`/api/version`) and git commit.
+
+**Regression on dev-001 to dev-024** (`kid-scratch/ask_dev24.py`, one run, compared
+with the structured run of 9 Dec, which had no fund filter; Ollama 0.40.21).
+
+- Prediction, said before the run (no single number, so it does not count): refusals
+  stay refusals; a few answers may become refusals; no refusal becomes an answer.
+  Held.
+- Outcome changed on 1 of 24: dev-015 (Invesco complaints), answered on 9 Dec,
+  refused now. The other 23 kept their outcome; dev-003 names no fund, so its prompt
+  was identical, and so was its outcome.
+- Development numbers with the filter: answerable questions refused 6/20 (5/20 on
+  9 Dec), unanswerable questions answered 0/4. No answer from the wrong fund (by eye).
+
+**dev-015.** The right block (Invesco p3, rank 1) and a supporting quote, but the
+model left out the list marker "(2)" (`...invesco.com; and/or You may send...`), so
+the quote is not a substring of the block. Confound check: the 9 Dec path
+(`try_answer.py dev-015 --structured`, no filter) on today's Ollama answered, and
+its quote kept "(2)" (expected: answered). So the flip comes from the filter's
+change of context, not from the runtime update. Temperature 0 makes the reply
+deterministic for a given prompt, not stable when the prompt changes.
+
+**Findings**
+1. All 6 false refusals are quote problems, none is retrieval: the citation check is
+   now the main source of false refusals. Candidates, not measured: one retry naming
+   the failed quote; stripping list markers such as "(2)" before matching (unlike a
+   gappy rule, this cannot drop a "not"); rule B. To be measured together, on the 30
+   dev questions, before and after.
+2. The check verifies quotes, not the answer text. dev-005 adds a cost breakdown that
+   does not add up (entry up to USD 500, management USD 37, transaction USD 4, against
+   a total of USD 642; the USD 4 is not cited); dev-018 still says "All five share
+   classes". Faithfulness cases for week 7.
+
+**Limits.** One run per question; answers judged by eye; 24 questions, 4 unanswerable.
