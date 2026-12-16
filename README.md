@@ -3,9 +3,11 @@
 An assistant for the Key Information Documents (KIDs) of investment funds, built with a small
 language model running locally (Ollama, `qwen3.5:4b` on a MacBook Air M2 with 8 GB).
 
-**Status: step 1 of 4 finished.** Structured extraction of the risk indicator, costs and other
-key facts from a KID, each value with the page it was found on. Next: question answering over
-20 KIDs with page citations (retrieval-augmented generation).
+**Status: step 1 of 4 finished; step 2 in progress.** Step 1: structured extraction of the
+risk indicator, costs and other key facts from a KID, each value with the page it was found on.
+Step 2: question answering over 20 KIDs with page citations, or a fixed refusal when the answer
+is not in the documents (retrieval-augmented generation). How it works is described below; its
+results are not reported yet.
 
 ## What a KID is
 
@@ -68,6 +70,8 @@ of one KID share a layout), so the KID-level row is the conservative view.
 
 ## How it works
 
+### Extraction (step 1)
+
 1. **Parse:** pdfplumber text per page, with `--- page N ---` markers.
 2. **Constrained generation:** the Pydantic schema is passed to Ollama as the output format, so
    the reply is always valid JSON of the right shape. Temperature 0, fixed seed, thinking off,
@@ -76,6 +80,66 @@ of one KID share a layout), so the KID-level row is the conservative view.
    the error is sent back to the model once.
 4. **Grounding with one retry:** code checks that each value is printed on the page it cites;
    if not, the model is told which values to check. Values still not found are kept and flagged.
+
+### Question answering (step 2, in progress)
+
+```
+uv run kid index
+uv run kid ask "What are the total costs after one year for Pictet Gold P USD?"
+```
+
+These need `ollama pull embeddinggemma` and all 20 English KIDs in `data/raw/` (see Data); the
+quick start below covers step 1 only.
+
+```mermaid
+flowchart LR
+    subgraph build["kid index, once"]
+        pdf["20 KID PDFs"] --> text["Text per page"]
+        text --> chunks["Chunks of about 800 characters, never across a page"]
+        chunks --> vec["Embeddings of header plus chunk"]
+        vec --> db[("Chroma index")]
+    end
+    subgraph answer["kid ask, per question"]
+        q["Question"] --> detect["Fund detection: ISIN or alias"]
+        detect -->|unknown ISIN| refuse["Fixed refusal"]
+        detect --> search["Dense search, filtered on the fund"]
+        db --> search
+        search --> top["Top 5 chunks"]
+        top --> gen["qwen3.5:4b writes JSON: citations, found, answer"]
+        gen --> check["Citation check: each quote must be in the block it names"]
+        check -->|no citation left| refuse
+        check --> out["Answer with fund and page for each citation"]
+    end
+```
+
+1. **Index:** each KID's text is cut into chunks of whole lines, about 800 characters with
+   200 of overlap, never across a page, so every chunk has exactly one page. Before embedding
+   (`embeddinggemma`), a header with the fund, share class, ISIN and section is put in front of
+   each chunk; the stored text stays as printed. Vectors go into a persistent Chroma
+   collection, which records the embedding model's digest; a search with changed weights is
+   refused.
+2. **Fund detection:** ISINs are found by pattern and fund names by a hand-made list of
+   aliases ([`data/aliases.csv`](data/aliases.csv)). A detected fund becomes a filter on the
+   search, so a sibling share class with near-identical text cannot be retrieved. An ISIN that
+   is not in the index gives the refusal without calling any model.
+3. **Retrieval:** dense search, top 5 chunks. Keyword search (BM25) and a hybrid with
+   reciprocal rank fusion were measured and dropped
+   ([`docs/decisions.md`](docs/decisions.md), section 5).
+4. **Generation:** each chunk is a numbered block with a source line (fund, share class, ISIN,
+   page) taken from the index, the question comes last, and the reply is constrained to a
+   schema: citations (block number and quote), `found`, answer. Same settings as step 1.
+5. **Citation check, in code:** a citation is kept only if its quote appears in the block it
+   names (spaces and line breaks collapsed). Fund and page come from that block, never from the
+   model. If no citation survives, or the model sets `found` to false, the answer is exactly
+   "I cannot find the answer in the provided documents."
+6. **Trace:** every call appends one JSON line to `traces/ask.jsonl` (not committed): the
+   question, the detection, the retrieved chunks and scores, the full prompt, the raw reply,
+   the checked answer with every dropped citation and its reason, timings, and the
+   configuration (model digests, prompt hash, Ollama version, git commit).
+
+The check proves that each quote is printed on the cited page of the right fund. It does not
+check the sentence the model builds from the quotes: an answer can cite correctly and still add
+a detail that is not in them.
 
 ## Quick start
 
