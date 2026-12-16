@@ -142,3 +142,44 @@ digest in the collection metadata and checked at query time, ids
 `<kid_id>:<NNN>` (position within the KID), `None` metadata left out, rebuild
 = delete and recreate. Agrees with NumPy `top_k` on all 72 comparisons
 (24 dev questions x 3 chunkers), `scripts/check_chroma.py`.
+
+## 5. Retrieval: dense with the fund filter (15 Dec 2026)
+
+**Decision.** Dense retrieval (embeddinggemma, fixed chunks 800/200 with the
+context header, Chroma, cosine) with a fund filter. `funds.detect` finds ISINs
+by pattern and fund names by alias (`data/aliases.csv`); the search is filtered
+on the detected ISINs. An ISIN not in the set is refused before any model call.
+BM25 and hybrid are not in the product path.
+
+**Evidence.** `docs/experiments.md`, "Step 2: fund disambiguation" and
+"Step 2: dense, BM25 and hybrid retrieval". 20-KID index, 26 answerable dev
+questions, all three retrievers with `--detect`.
+
+| Retriever | Single-fund hit@1 (25) | hit@5 | MRR | Questions with a wrong-fund chunk in the top 5 (26) |
+|---|---|---|---|---|
+| Dense | 24 | 25 | 0.973 | 3 |
+| BM25 (header plus text) | 21 | 25 | 0.913 | 6 |
+| Hybrid (RRF, k = 60) | 23 | 25 | 0.953 | 5 |
+
+- Filter: on dev-001 to dev-024, questions with a wrong-fund chunk among the
+  first 5 chunks went from 13/20 to 1/20 (dense on 26 questions: 15 to 3).
+  hit@1 was 20/20 both ways, so hit@1 could not show the effect.
+- Hybrid against dense, paired: +0 / -1. It lost dev-016 ("goes bankrupt"
+  against the heading "unable to pay out") and did not fix dev-026, which BM25
+  alone ranks first: fusion works on chunk ranks, and at k = 60 the top three
+  chunks end within about 1e-4, so dense's order decides.
+- BM25 needs the header: dev-013 reaches rank 1 with it, rank 6 without.
+
+**Limits.** 26 questions: a one-question difference is noise, so the decision
+rests on no evidence of a gain plus extra complexity, not on hybrid being
+proven worse. In-sample: four dev aliases come from dev wording, and of the six
+questions added for this comparison (dev-025 to 030) two were built for keyword
+retrieval and one against it. RRF k and weights not tuned. A fund name that
+matches no alias falls back to no filter.
+
+**Kept in code.** `lexical.py`, `fusion.py` and `--retriever` in
+`eval_retrieval.py`, so the comparison can be rerun on the test questions in
+week 8.
+
+**Revisit if.** The test questions show dense missing exact-token questions
+(ISINs, index names such as €STR) that BM25 gets right.
