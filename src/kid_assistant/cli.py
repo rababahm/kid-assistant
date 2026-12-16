@@ -1,22 +1,35 @@
-"""The `kid` command: build the retrieval index and search it.
+"""The `kid` command: build the retrieval index, search it, ask it.
 
     kid index                       index the 20 English KIDs (dev and test)
     kid search "..." [--isin X] [-k 5]
+    kid ask "..." [-k 5]            cited answer or the fixed refusal
 
-The configuration is the one chosen in docs/decisions.md section 4: fixed
-chunks with the context header, embedded with embeddinggemma.
+The configuration is the one chosen in docs/decisions.md sections 4 and 5:
+fixed chunks with the context header, embedded with embeddinggemma, dense
+retrieval with the fund filter. Every `kid ask` appends one JSON line to
+traces/ask.jsonl (ignored by Git).
 """
 
 import argparse
+import json
+import os
+import subprocess
 import sys
+import urllib.request
 from pathlib import Path
 from time import perf_counter
 from typing import NoReturn
 
 import chromadb
+import ollama
 
+from kid_assistant.answer import squash
+from kid_assistant.ask import SYSTEM_SHA256, AskResult, ask, trace_record
 from kid_assistant.chunk import chunk_kids, load_kids, with_header
 from kid_assistant.embed import DEFAULT_MODEL, embed, model_digest
+from kid_assistant.extract import MODEL as GENERATION_MODEL
+from kid_assistant.extract import OPTIONS
+from kid_assistant.funds import ALIASES, indexed_isins, load_aliases
 from kid_assistant.index import (
     INDEX_DIR,
     build_index,
@@ -32,6 +45,8 @@ HEADER = True
 MODEL = DEFAULT_MODEL
 COLLECTION = collection_name(CHUNKER, MODEL, HEADER)
 SNIPPET = 120
+TRACE_FILE = Path("traces/ask.jsonl")
+MATCHING_RULE = "A: quote is a substring of its block after collapsing whitespace"
 
 
 def fail(message: str) -> NoReturn:
@@ -46,6 +61,63 @@ def format_hit(rank: int, hit: dict) -> str:
         f"{rank}  {hit['score']:.3f}  {fund}  p{hit['page']}  "
         f"{hit.get('section', '-')}\n   {snippet}"
     )
+
+
+def open_index(client):
+    """The product collection, refused if missing or built with other weights."""
+    try:
+        collection = client.get_collection(COLLECTION)
+    except chromadb.errors.NotFoundError:
+        fail(f"no index {COLLECTION!r}; run `kid index` first")
+    if collection.metadata["digest"] != model_digest(MODEL):
+        fail(f"{MODEL} changed since the index was built; run `kid index` again")
+    return collection
+
+
+def ollama_version() -> str | None:
+    """The Ollama server's version; None if it cannot be read."""
+    host = os.environ.get("OLLAMA_HOST", "127.0.0.1:11434")
+    if "://" not in host:
+        host = f"http://{host}"
+    try:
+        with urllib.request.urlopen(f"{host}/api/version", timeout=2) as response:
+            return json.load(response)["version"]
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def git_commit() -> str | None:
+    """Short commit hash, with "-dirty" if tracked files have changed."""
+    try:
+        commit = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        changed = subprocess.run(
+            ["git", "status", "--porcelain", "--untracked-files=no"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return f"{commit}-dirty" if changed else commit
+
+
+def print_answer(result: AskResult) -> None:
+    """Answer and kept citations on stdout; everything else on stderr."""
+    print(result.checked.answer)
+    for c in result.checked.citations:
+        fund = f"{c.fund} {c.share_class}".strip()
+        print(f'  {fund}, page {c.page}: "{squash(c.quote)}"')
+    for d in result.checked.dropped:
+        print(f'kid: dropped [{d.block}] {d.reason}: "{d.quote}"', file=sys.stderr)
+    if result.error:
+        print(f"kid: {result.error}", file=sys.stderr)
+    times = ", ".join(f"{stage} {s:.1f} s" for stage, s in result.seconds.items())
+    print(f"kid: {times}; trace in {TRACE_FILE}", file=sys.stderr)
 
 
 def run_index(client) -> None:
@@ -66,16 +138,42 @@ def run_index(client) -> None:
 
 
 def run_search(client, question: str, isins: list[str] | None, k: int) -> None:
-    try:
-        collection = client.get_collection(COLLECTION)
-    except chromadb.errors.NotFoundError:
-        fail(f"no index {COLLECTION!r}; run `kid index` first")
-    if collection.metadata["digest"] != model_digest(MODEL):
-        fail(f"{MODEL} changed since the index was built; run `kid index` again")
+    collection = open_index(client)
     query = embed([question], "query", model=MODEL)[0]
     ranked = search(collection, query, MODEL, isins)
     for rank, hit in enumerate(top_chunks(collection, ranked, k), start=1):
         print(format_hit(rank, hit))
+
+
+def run_ask(client, question: str, k: int) -> None:
+    collection = open_index(client)
+    result = ask(
+        question,
+        collection,
+        load_aliases(ALIASES, MANIFEST),
+        indexed_isins(MANIFEST, SPLITS),
+        k=k,
+        embed_fn=embed,
+        chat=ollama.chat,
+    )
+    config = {
+        "generation_model": GENERATION_MODEL,
+        "generation_digest": model_digest(GENERATION_MODEL),
+        "options": OPTIONS,
+        "embedding_model": MODEL,
+        "embedding_digest": collection.metadata["digest"],
+        "collection": COLLECTION,
+        "k": k,
+        "retriever": "dense with the fund filter",
+        "matching_rule": MATCHING_RULE,
+        "system_sha256": SYSTEM_SHA256,
+        "ollama_version": ollama_version(),
+        "git_commit": git_commit(),
+    }
+    TRACE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    with TRACE_FILE.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(trace_record(result, config), ensure_ascii=False) + "\n")
+    print_answer(result)
 
 
 def main(argv: list[str] | None = None, client=None) -> None:
@@ -88,13 +186,18 @@ def main(argv: list[str] | None = None, client=None) -> None:
         "--isin", action="append", help="only this fund; repeat for several"
     )
     search_parser.add_argument("-k", type=int, default=5, help="chunks to print")
+    ask_parser = commands.add_parser("ask", help="answer with checked citations")
+    ask_parser.add_argument("question")
+    ask_parser.add_argument("-k", type=int, default=5, help="chunks in the prompt")
     args = parser.parse_args(argv)
-    if args.command == "search" and args.k < 1:
+    if args.command in ("search", "ask") and args.k < 1:
         parser.error("-k must be at least 1")
 
     if client is None:
         client = chromadb.PersistentClient(path=INDEX_DIR)
     if args.command == "index":
         run_index(client)
-    else:
+    elif args.command == "search":
         run_search(client, args.question, args.isin, args.k)
+    else:
+        run_ask(client, args.question, args.k)

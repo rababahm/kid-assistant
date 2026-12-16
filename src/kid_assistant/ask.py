@@ -5,8 +5,10 @@ prefix can be reused from the KV cache); the user message is built per
 question, documents first and the question last.
 """
 
+import hashlib
 import json
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
 from time import perf_counter
 
 import ollama
@@ -37,6 +39,9 @@ for word from its <document_content>, never from the <source> line.
 
 Reply with one JSON object matching this schema:
 {json.dumps(Answer.model_json_schema())}"""
+
+# Recorded in every trace, so a prompt change can never go unnoticed.
+SYSTEM_SHA256 = hashlib.sha256(SYSTEM.encode()).hexdigest()
 
 
 def source_line(chunk: dict) -> str:
@@ -158,3 +163,30 @@ def ask(
         output_tokens=response.eval_count,
         seconds=seconds,
     )
+
+
+def trace_record(result: AskResult, config: dict) -> dict:
+    """One JSON-ready trace line: what went in, what came out, and the set-up."""
+    return {
+        "time": datetime.now(UTC).isoformat(timespec="seconds"),
+        "question": result.question,
+        "detection": asdict(result.detection),
+        "retrieved": [
+            {
+                "kid_id": c["kid_id"],
+                "isin": c["isin"],
+                "page": c["page"],
+                "section": c.get("section"),
+                "score": float(c["score"]),
+            }
+            for c in result.chunks
+        ],
+        "user": result.user,
+        "raw": result.raw,
+        "checked": asdict(result.checked),
+        "error": result.error,
+        "prompt_tokens": result.prompt_tokens,
+        "output_tokens": result.output_tokens,
+        "seconds": {stage: round(s, 3) for stage, s in result.seconds.items()},
+        "config": config,
+    }

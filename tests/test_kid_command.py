@@ -1,10 +1,15 @@
-"""The kid command: search output in ranking order, errors before any model call."""
+"""The kid command: search and ask output, traces, errors before any model call."""
+
+import json
+from types import SimpleNamespace
 
 import chromadb
 import numpy as np
 import pytest
 
 from kid_assistant import cli
+from kid_assistant.answer import REFUSAL
+from kid_assistant.ask import SYSTEM_SHA256
 from kid_assistant.index import build_index, top_chunks
 
 
@@ -112,3 +117,120 @@ def test_k_below_one_is_a_usage_error(client):
 def test_collection_is_the_chosen_configuration():
     assert cli.COLLECTION == "fixed__embeddinggemma__header"
     assert cli.SPLITS == ("dev", "test")
+
+
+class FakeChat:
+    """Returns one fixed reply and records every call."""
+
+    def __init__(self, content):
+        self.content = content
+        self.calls = []
+
+    def __call__(self, **kwargs):
+        self.calls.append(kwargs)
+        return SimpleNamespace(
+            message=SimpleNamespace(content=self.content),
+            prompt_eval_count=900,
+            eval_count=40,
+        )
+
+
+CITED = json.dumps(
+    {
+        "citations": [{"block": 1, "quote": "beta page three"}],
+        "found": True,
+        "answer": "Beta, page three.",
+    }
+)
+
+
+@pytest.fixture
+def asking(built, monkeypatch, tmp_path):
+    """The built index plus everything `kid ask` reads besides it, faked."""
+    monkeypatch.setattr(cli, "load_aliases", lambda a, m: {"fund alpha": ("A1",)})
+    monkeypatch.setattr(cli, "indexed_isins", lambda m, s: frozenset({"A1", "B1"}))
+    monkeypatch.setattr(cli, "ollama_version", lambda: "0.0-test")
+    monkeypatch.setattr(cli, "git_commit", lambda: "abc1234")
+    monkeypatch.setattr(cli, "TRACE_FILE", tmp_path / "traces" / "ask.jsonl")
+    return built
+
+
+def trace_lines():
+    return cli.TRACE_FILE.read_text(encoding="utf-8").splitlines()
+
+
+def test_ask_prints_the_answer_and_its_citation(asking, monkeypatch, capsys):
+    monkeypatch.setattr("ollama.chat", FakeChat(CITED))
+    cli.main(["ask", "anything"], client=asking)
+    out = capsys.readouterr().out.splitlines()
+    assert out == ["Beta, page three.", '  Fund Beta A, page 3: "beta page three"']
+
+
+def test_ask_appends_one_trace_line_per_call(asking, monkeypatch):
+    monkeypatch.setattr("ollama.chat", FakeChat(CITED))
+    cli.main(["ask", "anything"], client=asking)
+    cli.main(["ask", "anything else", "-k", "1"], client=asking)
+    first, second = (json.loads(line) for line in trace_lines())
+    assert first["question"] == "anything"
+    assert [(r["kid_id"], r["page"]) for r in first["retrieved"]] == [
+        ("b", 3),
+        ("a", 2),
+        ("a", 1),
+    ]
+    assert first["retrieved"][0]["score"] == pytest.approx(1.0)
+    assert first["raw"] == CITED
+    assert first["checked"]["citations"][0]["page"] == 3
+    assert first["config"]["system_sha256"] == SYSTEM_SHA256
+    assert first["config"]["ollama_version"] == "0.0-test"
+    assert first["config"]["embedding_digest"] == "digest-1"
+    assert (first["config"]["k"], second["config"]["k"]) == (5, 1)
+    assert len(second["retrieved"]) == 1
+
+
+def test_ask_unknown_isin_refuses_without_the_model(asking, monkeypatch, capsys):
+    def no_call(*args, **kwargs):
+        raise AssertionError("the model must not be called")
+
+    monkeypatch.setattr("ollama.chat", no_call)
+    monkeypatch.setattr(cli, "embed", no_call)
+    cli.main(["ask", "Costs of XS1234567890?"], client=asking)
+    captured = capsys.readouterr()
+    assert captured.out.splitlines() == [REFUSAL]
+    assert "ISIN not in the index: XS1234567890" in captured.err
+    (line,) = trace_lines()
+    assert json.loads(line)["detection"]["unknown_isins"] == ["XS1234567890"]
+
+
+def test_ask_dropped_citation_goes_to_stderr(asking, monkeypatch, capsys):
+    invented = json.dumps(
+        {"citations": [{"block": 1, "quote": "invented"}], "found": True, "answer": "x"}
+    )
+    monkeypatch.setattr("ollama.chat", FakeChat(invented))
+    cli.main(["ask", "anything"], client=asking)
+    captured = capsys.readouterr()
+    assert captured.out.splitlines() == [REFUSAL]
+    assert 'dropped [1] quote not in block: "invented"' in captured.err
+
+
+def test_ask_without_index_exits_2_before_any_model_call(client, monkeypatch, capsys):
+    def no_call(*args, **kwargs):
+        raise AssertionError("the model must not be called")
+
+    monkeypatch.setattr(cli, "embed", no_call)
+    monkeypatch.setattr(cli, "model_digest", no_call)
+    monkeypatch.setattr("ollama.chat", no_call)
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["ask", "anything"], client=client)
+    assert exit_info.value.code == 2
+    assert "run `kid index` first" in capsys.readouterr().err
+
+
+def test_ask_k_below_one_is_a_usage_error(client):
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["ask", "anything", "-k", "0"], client=client)
+    assert exit_info.value.code == 2
+
+
+def test_ollama_version_is_none_when_the_server_is_unreachable(monkeypatch):
+    monkeypatch.setenv("OLLAMA_HOST", "127.0.0.1:1")
+    assert cli.ollama_version() is None
