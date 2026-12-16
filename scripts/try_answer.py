@@ -2,7 +2,8 @@
 
 Week 4 task 1: free-text answer, no schema, no checks.
 Week 4 task 2 (--structured): reply constrained to the Answer schema, then every
-citation checked by check_answer.
+citation checked by check_answer. The structured prompt lives in
+kid_assistant.ask; only the task 1 free-text prompt stays here.
 
     uv run python scripts/try_answer.py [dev-005] [-k 5] [--swap] [--structured]
 """
@@ -17,7 +18,8 @@ import chromadb
 import ollama
 from pydantic import ValidationError
 
-from kid_assistant.answer import REFUSAL, Answer, check_answer
+from kid_assistant.answer import Answer, check_answer
+from kid_assistant.ask import SYSTEM, build_user
 from kid_assistant.cli import COLLECTION, top_chunks
 from kid_assistant.cli import MODEL as EMBED_MODEL
 from kid_assistant.embed import embed, model_digest
@@ -26,7 +28,8 @@ from kid_assistant.index import INDEX_DIR, search
 
 QUESTIONS = Path("questions/dev.jsonl")
 
-SYSTEM = """\
+# Week 4 task 1 only; the product prompt is kid_assistant.ask.SYSTEM.
+SYSTEM_FREE_TEXT = """\
 You answer questions about investment funds using only the passages in <documents>. \
 Each passage comes from a fund's Key Information Document (KID).
 
@@ -45,27 +48,6 @@ I cannot find the answer in the provided documents.
 The quote must be copied word for word from that document's <document_content>, \
 never from the <source> line."""
 
-# Rules 1 and 2 as above; 3 to 5 rewritten for the JSON reply.
-SYSTEM_STRUCTURED = f"""\
-You answer questions about investment funds using only the passages in <documents>. \
-Each passage comes from a fund's Key Information Document (KID).
-
-1. Use only the text inside <documents>. Do not use outside knowledge, even if you \
-think you know the answer.
-2. Each document has a <source> line giving its fund, share class, ISIN and page. \
-If the question names a fund, share class or ISIN, use only documents whose source \
-matches it. Documents for other share classes of the same fund can look almost \
-identical; never use them to answer.
-3. If no matching document contains the answer, or the question asks for advice or \
-an opinion, set found to false, leave citations empty, and set answer to exactly:
-{REFUSAL}
-4. Otherwise set found to true and answer in one or two sentences.
-5. In citations, give the index of each document you used and a quote copied word \
-for word from its <document_content>, never from the <source> line.
-
-Reply with one JSON object matching this schema:
-{json.dumps(Answer.model_json_schema())}"""
-
 
 def load_question(qid: str) -> dict:
     for line in QUESTIONS.read_text(encoding="utf-8").splitlines():
@@ -75,27 +57,6 @@ def load_question(qid: str) -> dict:
                 sys.exit(f"{qid} is not a dev question")
             return question
     sys.exit(f"no question {qid!r} in {QUESTIONS}")
-
-
-def source_line(chunk: dict) -> str:
-    share_class = chunk.get("share_class") or "-"  # VanEck prints none
-    return (
-        f"Fund: {chunk['fund']} | Share class: {share_class} | "
-        f"ISIN: {chunk['isin']} | Page: {chunk['page']}"
-    )
-
-
-def build_prompt(question: str, chunks: list[dict]) -> tuple[str, str]:
-    """System message (fixed rules), user message (documents first, question last)."""
-    blocks = [
-        f'<document index="{n}">\n'
-        f"<source>{source_line(chunk)}</source>\n"
-        f"<document_content>\n{chunk['text']}\n</document_content>\n"
-        "</document>"
-        for n, chunk in enumerate(chunks, start=1)
-    ]
-    documents = "<documents>\n" + "\n".join(blocks) + "\n</documents>"
-    return SYSTEM, f"{documents}\n\nQuestion: {question}"
 
 
 def retrieve(question: str, k: int) -> list[dict]:
@@ -142,15 +103,14 @@ def main() -> None:
         if len(chunks) < 2:
             sys.exit("--swap needs at least two chunks")
         chunks[0], chunks[1] = chunks[1], chunks[0]
-    system, user = build_prompt(question["question"], chunks)
+    user = build_user(question["question"], chunks)
 
     print("=== retrieved")
     for n, chunk in enumerate(chunks, start=1):
         print(f"[{n}] {chunk['score']:.3f}  {chunk['kid_id']}  p{chunk['page']}")
     print("\n=== user message\n" + user)
 
-    if args.structured:
-        system = SYSTEM_STRUCTURED
+    system = SYSTEM if args.structured else SYSTEM_FREE_TEXT
     start = perf_counter()
     response = ollama.chat(
         model=MODEL,
