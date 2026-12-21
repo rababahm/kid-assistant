@@ -28,10 +28,12 @@ from kid_assistant.answer import (
     refusal,
     unsupported_numbers,
 )
+from kid_assistant.chunk import with_header
 from kid_assistant.embed import DEFAULT_MODEL, embed
 from kid_assistant.extract import MODEL, OPTIONS
 from kid_assistant.funds import Detection, detect
 from kid_assistant.index import search, top_chunks
+from kid_assistant.rerank import RERANK_DEPTH, rerank
 
 MAX_ATTEMPTS = 2  # one retry, as in extraction
 
@@ -144,7 +146,7 @@ class AskResult:
     error: str | None  # why the model was not called, or why its reply was unusable
     prompt_tokens: int | None
     output_tokens: int | None
-    seconds: dict[str, float]  # "retrieve" and "generate" (both calls)
+    seconds: dict[str, float]  # "retrieve", "generate" (both calls), "rerank" if used
     attempts: int = 0  # model calls made
     retry_feedback: str | None = None
     raw_retry: str | None = None
@@ -162,12 +164,16 @@ def ask(
     k: int = 5,
     embed_fn=embed,
     chat=ollama.chat,
+    rerank_fn=None,
+    rerank_depth: int = RERANK_DEPTH,
 ) -> AskResult:
     """Detect the fund, retrieve k chunks, generate, check, retry once if needed.
 
     The collection, the embedding function and the chat function are passed in,
     so tests run with a tmp_path index and fakes, without Ollama. Opening the
-    collection and checking the model digest are the caller's job.
+    collection and checking the model digest are the caller's job. With
+    rerank_fn (a cross-encoder's predict), the first rerank_depth chunks of the
+    dense ranking are rescored on header plus text and the best k kept.
     """
     if k < 1:
         raise ValueError(f"k must be at least 1, got {k}")
@@ -196,7 +202,21 @@ def ask(
 
     query = embed_fn([question], "query", model=DEFAULT_MODEL)[0]
     ranked = search(collection, query, DEFAULT_MODEL, list(detection.isins))
-    chunks = top_chunks(collection, ranked, k)
+    timings = {}
+    if rerank_fn is None:
+        chunks = top_chunks(collection, ranked, k)
+    else:
+        pool = top_chunks(collection, ranked, max(k, rerank_depth))
+        reranking = perf_counter()
+        chunks = []
+        if pool:
+            texts = [with_header(c) for c in pool]
+            order, scores = rerank(question, texts, rerank_fn)
+            chunks = [
+                {**pool[j], "rerank_score": float(s)}
+                for j, s in zip(order[:k], scores[:k], strict=True)
+            ]
+        timings["rerank"] = perf_counter() - reranking
     retrieved = perf_counter()
     if not chunks:
         return refused("no chunk retrieved", chunks)
@@ -254,7 +274,11 @@ def ask(
         error=error,
         prompt_tokens=prompt_tokens,
         output_tokens=output_tokens,
-        seconds={"retrieve": retrieved - start, "generate": perf_counter() - retrieved},
+        seconds={
+            "retrieve": retrieved - start,
+            "generate": perf_counter() - retrieved,
+            **timings,
+        },
         attempts=attempts,
         retry_feedback=feedback,
         raw_retry=raw_retry,
@@ -276,6 +300,7 @@ def trace_record(result: AskResult, config: dict) -> dict:
                 "page": c["page"],
                 "section": c.get("section"),
                 "score": float(c["score"]),
+                "rerank_score": c.get("rerank_score"),
             }
             for c in result.chunks
         ],

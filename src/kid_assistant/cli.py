@@ -2,7 +2,7 @@
 
     kid index                       index the 20 English KIDs (dev and test)
     kid search "..." [--isin X] [-k 5]
-    kid ask "..." [-k 5]            cited answer or the fixed refusal
+    kid ask "..." [-k 5] [--rerank] cited answer or the fixed refusal
 
 The configuration is the one chosen in docs/decisions.md sections 4 and 5:
 fixed chunks with the context header, embedded with embeddinggemma, dense
@@ -37,6 +37,7 @@ from kid_assistant.index import (
     search,
     top_chunks,
 )
+from kid_assistant.rerank import RERANK_DEPTH, RERANK_DEVICE, RERANK_MODEL, load_predict
 
 MANIFEST = Path("data/manifest.csv")
 SPLITS = ("dev", "test")  # the 20 English KIDs; fr_stretch stays out
@@ -155,8 +156,14 @@ def run_search(client, question: str, isins: list[str] | None, k: int) -> None:
         print(format_hit(rank, hit))
 
 
-def run_ask(client, question: str, k: int) -> None:
+def run_ask(client, question: str, k: int, rerank: bool = False) -> None:
     collection = open_index(client)
+    rerank_fn = None
+    if rerank:
+        try:
+            rerank_fn = load_predict()
+        except ImportError:
+            fail("--rerank needs the optional group: uv run --group rerank kid ask ...")
     result = ask(
         question,
         collection,
@@ -165,6 +172,7 @@ def run_ask(client, question: str, k: int) -> None:
         k=k,
         embed_fn=embed,
         chat=ollama.chat,
+        rerank_fn=rerank_fn,
     )
     config = {
         "generation_model": GENERATION_MODEL,
@@ -175,6 +183,11 @@ def run_ask(client, question: str, k: int) -> None:
         "collection": COLLECTION,
         "k": k,
         "retriever": "dense with the fund filter",
+        "rerank": (
+            {"model": RERANK_MODEL, "depth": RERANK_DEPTH, "device": RERANK_DEVICE}
+            if rerank
+            else None
+        ),
         "matching_rule": MATCHING_RULE,
         "max_attempts": MAX_ATTEMPTS,
         "system_sha256": SYSTEM_SHA256,
@@ -200,6 +213,11 @@ def main(argv: list[str] | None = None, client=None) -> None:
     ask_parser = commands.add_parser("ask", help="answer with checked citations")
     ask_parser.add_argument("question")
     ask_parser.add_argument("-k", type=int, default=5, help="chunks in the prompt")
+    ask_parser.add_argument(
+        "--rerank",
+        action="store_true",
+        help=f"rerank the top {RERANK_DEPTH} chunks with {RERANK_MODEL}",
+    )
     args = parser.parse_args(argv)
     if args.command in ("search", "ask") and args.k < 1:
         parser.error("-k must be at least 1")
@@ -211,4 +229,4 @@ def main(argv: list[str] | None = None, client=None) -> None:
     elif args.command == "search":
         run_search(client, args.question, args.isin, args.k)
     else:
-        run_ask(client, args.question, args.k)
+        run_ask(client, args.question, args.k, args.rerank)

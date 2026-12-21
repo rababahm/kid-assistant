@@ -265,3 +265,40 @@ def test_a_failed_retry_call_keeps_the_first_result(collection):
     assert result.checked.answer == REFUSAL
     assert result.retry_error.startswith("retry call failed")
     assert result.raw_retry is None
+
+
+class RecordingRerank:
+    """Scores later blocks higher (reverses the dense order) and records the pairs."""
+
+    def __init__(self):
+        self.pairs = []
+
+    def __call__(self, pairs):
+        self.pairs.append(pairs)
+        return np.arange(len(pairs), dtype=float)
+
+
+def test_rerank_reorders_the_dense_pool_and_keeps_k(collection):
+    chat = SequenceChat(reply([], found=False, answer=REFUSAL))
+    scorer = RecordingRerank()
+    question = "Which fund has entry costs?"
+    result = ask(
+        question,
+        collection,
+        ALIASES,
+        KNOWN,
+        k=2,
+        embed_fn=query_vector,
+        chat=chat,
+        rerank_fn=scorer,
+    )
+    (pairs,) = scorer.pairs
+    # the whole dense pool, in dense order (beta p3, alpha p2, alpha p1), with headers
+    assert [q for q, _ in pairs] == [question] * 3
+    assert pairs[0][1].startswith("Fund: Fund Beta")
+    assert [(c["kid_id"], c["page"]) for c in result.chunks] == [
+        ("alpha", 1),
+        ("alpha", 2),
+    ]
+    assert [c["rerank_score"] for c in result.chunks] == [2.0, 1.0]
+    assert "rerank" in result.seconds
