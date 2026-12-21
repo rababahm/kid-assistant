@@ -11,6 +11,8 @@ from pydantic import BaseModel, Field
 
 REFUSAL = "I cannot find the answer in the provided documents."
 LIST_MARKER = re.compile(r"\(\d{1,2}\)")
+NUMBER = re.compile(r"\d{1,3}(?:[ ,\u00a0\u202f]\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?")
+ISIN = re.compile(r"\b[A-Z]{2}[A-Z0-9]{9}\d\b")
 
 
 class Citation(BaseModel):
@@ -82,6 +84,26 @@ def quote_in(quote: str, text: str) -> bool:
     "not" still fails).
     """
     return squash(LIST_MARKER.sub(" ", quote)) in squash(LIST_MARKER.sub(" ", text))
+
+
+def numbers(text: str) -> set[float]:
+    """Numbers as values: "15,070", "15 070" and "15070" are one number; ISINs ignored.
+
+    Values, not strings: "4%" and "4.00%" match, and so would "USD 4" and "4.00%".
+    """
+    text = ISIN.sub(" ", text)
+    return {float(re.sub(r"[ ,\u00a0\u202f]", "", m)) for m in NUMBER.findall(text)}
+
+
+def unsupported_numbers(
+    answer: str, question: str, citations: list[CheckedCitation]
+) -> list[float]:
+    """Numbers in the answer found in no kept quote, in the question or in a cited
+    fund's name and share class. Words such as "five" are not seen."""
+    allowed = numbers(question)
+    for c in citations:
+        allowed |= numbers(c.quote) | numbers(f"{c.fund} {c.share_class}")
+    return sorted(numbers(answer) - allowed)
 
 
 def refusal(dropped: list[Dropped]) -> CheckedAnswer:

@@ -1,6 +1,15 @@
 """Citation check: a citation survives only if its quote is in the block it names."""
 
-from kid_assistant.answer import REFUSAL, Answer, Citation, check_answer, quote_in
+from kid_assistant.answer import (
+    REFUSAL,
+    Answer,
+    CheckedCitation,
+    Citation,
+    check_answer,
+    numbers,
+    quote_in,
+    unsupported_numbers,
+)
 
 GOLD_P = {
     "kid_id": "pictet_gold_p_usd",
@@ -139,3 +148,38 @@ def test_quote_in_markers_never_drop_a_word():
     quote = "We do charge an entry fee"
     assert all(w in text.split() for w in quote.split())  # precondition
     assert not quote_in(quote, text)
+
+
+def test_numbers_reads_thousands_and_ignores_isins():
+    assert numbers("USD 15,070 or 15 070, 4.00% for LU0128496485") == {15070.0, 4.0}
+
+
+def test_unsupported_numbers_flags_a_number_in_no_quote():
+    cited = [
+        CheckedCitation(
+            kid_id="k",
+            isin="FR0010135103",
+            fund="Carmignac Patrimoine",
+            share_class="A EUR Acc",
+            page=3,
+            quote="Entry costs Max. 4.00% of the amount you pay in",
+        )
+    ]
+    answer = "A maximum of 4% of the amount paid in, with a cap of up to 400 EUR."
+    assert unsupported_numbers(answer, "What are the entry costs?", cited) == [400.0]
+
+
+def test_unsupported_numbers_allows_question_and_fund_name():
+    cited = [
+        CheckedCitation(
+            kid_id="k",
+            isin="IE00B14X4S71",
+            fund="iShares $ Treasury Bond 1-3yr UCITS ETF",
+            share_class="USD Dist",
+            page=3,
+            quote="Recommended holding period: 3 years",
+        )
+    ]
+    answer = "For the 1-3yr ETF, hold it 3 years; the question said after 2 years."
+    question = "Is 2 years enough?"
+    assert unsupported_numbers(answer, question, cited) == []
