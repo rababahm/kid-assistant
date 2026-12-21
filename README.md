@@ -70,6 +70,8 @@ other fund.
 `http://127.0.0.1:7860`: the answer with its sources and the numbers flag, and the five
 retrieved passages in a fold-out, shown as plain text.
 
+![The chat page answering the Pictet Gold P USD question, with its sources, the numbers flag and the first retrieved passage](docs/img/chat_page.png)
+
 ## Quick start
 
 Prerequisites: [uv](https://docs.astral.sh/uv/) and [Ollama](https://ollama.com) running.
@@ -93,7 +95,8 @@ make test
 The download step lists the KIDs that must be fetched by hand (see Data) and exits with code 1
 until they are in place. The extraction example and the tests need only
 `pictet_gold_i_usd.pdf`, which the script downloads; `kid index` needs all 20 English KIDs.
-`kid index` takes about 25 s; each answer takes 15 to 20 s on an M2.
+`kid index` takes about 25 s. Each answer takes 15 to 20 s on an M2; the first one after
+`kid index` takes about 35 s, because the generation model has to load again.
 
 `uv sync` installs neither optional group: `app` (Gradio, for the chat page) and `rerank`
 (sentence-transformers and torch, about 760 MB, for `kid ask --rerank`, measured and not
@@ -251,10 +254,13 @@ Some KIDs cannot be downloaded by a script, because the provider's site asks for
 investor type first. The script reports these as `MANUAL` (no URL in the manifest) or
 `NOT A PDF` (the URL now returns the provider's selection page). Download each by hand from the
 provider's site, save it as `data/raw/<kid_id>.pdf`, and run the script again: it checks the
-hash of each file like the others. On 27 November 2026, 12 of the 24 KIDs needed this.
+hash of each file like the others. On 21 December 2026, 11 of the 24 KIDs needed this.
 
 If the script reports `CHANGED`, the provider has published a new version of that KID; results
-on it may differ from the reported runs.
+on it may differ from the reported runs. On 21 December 2026 this happened to the iShares MSCI
+World KID (English and French), a development KID: its URL now returns a new version. The
+results here use the version recorded in the manifest, so a new clone does not reproduce them
+exactly for that fund until the manifest is updated.
 
 ## Reproducing the results
 
