@@ -1,0 +1,13 @@
+# Product configuration of `kid index` and `kid ask`, chosen by measurement
+# (docs/decisions.md sections 3 to 5, docs/experiments.md). Its content and
+# sha256 are copied into every trace. The generation model and its options are
+# step 1's (kid_assistant.extract) and are recorded in every trace as well.
+
+[retrieval]
+embedding_model = "embeddinggemma"
+chunker = "fixed"  # 800 characters, 200 overlap, whole lines within a page
+header = true      # fund, share class, ISIN and section prepended before embedding
+k = 5              # chunks in the prompt
+
+[rerank]
+enabled = false    # tried 21 Dec: +1 hit@1, one more false refusal; not adopted

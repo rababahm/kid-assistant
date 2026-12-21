@@ -4,10 +4,11 @@
     kid search "..." [--isin X] [-k 5]
     kid ask "..." [-k 5] [--rerank] cited answer or the fixed refusal
 
-The configuration is the one chosen in docs/decisions.md sections 4 and 5:
-fixed chunks with the context header, embedded with embeddinggemma, dense
-retrieval with the fund filter. Every `kid ask` appends one JSON line to
-traces/ask.jsonl (ignored by Git).
+The configuration is read from config.toml (the choice of docs/decisions.md
+sections 3 to 5: fixed chunks with the context header, embedded with
+embeddinggemma, dense retrieval with the fund filter, k = 5, no reranker).
+Every `kid ask` appends one JSON line to traces/ask.jsonl (ignored by Git),
+with the configuration and its sha256.
 """
 
 import argparse
@@ -26,7 +27,8 @@ import ollama
 from kid_assistant.answer import squash
 from kid_assistant.ask import MAX_ATTEMPTS, SYSTEM_SHA256, AskResult, ask, trace_record
 from kid_assistant.chunk import chunk_kids, load_kids, with_header
-from kid_assistant.embed import DEFAULT_MODEL, embed, model_digest
+from kid_assistant.config import load_config
+from kid_assistant.embed import embed, model_digest
 from kid_assistant.extract import MODEL as GENERATION_MODEL
 from kid_assistant.extract import OPTIONS
 from kid_assistant.funds import ALIASES, indexed_isins, load_aliases
@@ -41,9 +43,10 @@ from kid_assistant.rerank import RERANK_DEPTH, RERANK_DEVICE, RERANK_MODEL, load
 
 MANIFEST = Path("data/manifest.csv")
 SPLITS = ("dev", "test")  # the 20 English KIDs; fr_stretch stays out
-CHUNKER = "fixed"
-HEADER = True
-MODEL = DEFAULT_MODEL
+CONFIG, CONFIG_SHA256 = load_config()
+CHUNKER = CONFIG.retrieval.chunker
+HEADER = CONFIG.retrieval.header
+MODEL = CONFIG.retrieval.embedding_model
 COLLECTION = collection_name(CHUNKER, MODEL, HEADER)
 SNIPPET = 120
 TRACE_FILE = Path("traces/ask.jsonl")
@@ -173,6 +176,7 @@ def run_ask(client, question: str, k: int, rerank: bool = False) -> None:
         embed_fn=embed,
         chat=ollama.chat,
         rerank_fn=rerank_fn,
+        embedding_model=MODEL,
     )
     config = {
         "generation_model": GENERATION_MODEL,
@@ -188,6 +192,8 @@ def run_ask(client, question: str, k: int, rerank: bool = False) -> None:
             if rerank
             else None
         ),
+        "config_file": CONFIG.model_dump(),
+        "config_sha256": CONFIG_SHA256,
         "matching_rule": MATCHING_RULE,
         "max_attempts": MAX_ATTEMPTS,
         "system_sha256": SYSTEM_SHA256,
@@ -209,14 +215,19 @@ def main(argv: list[str] | None = None, client=None) -> None:
     search_parser.add_argument(
         "--isin", action="append", help="only this fund; repeat for several"
     )
-    search_parser.add_argument("-k", type=int, default=5, help="chunks to print")
+    search_parser.add_argument(
+        "-k", type=int, default=CONFIG.retrieval.k, help="chunks to print"
+    )
     ask_parser = commands.add_parser("ask", help="answer with checked citations")
     ask_parser.add_argument("question")
-    ask_parser.add_argument("-k", type=int, default=5, help="chunks in the prompt")
+    ask_parser.add_argument(
+        "-k", type=int, default=CONFIG.retrieval.k, help="chunks in the prompt"
+    )
     ask_parser.add_argument(
         "--rerank",
         action="store_true",
-        help=f"rerank the top {RERANK_DEPTH} chunks with {RERANK_MODEL}",
+        help=f"rerank the top {RERANK_DEPTH} chunks with {RERANK_MODEL} "
+        "(also on if config.toml says so)",
     )
     args = parser.parse_args(argv)
     if args.command in ("search", "ask") and args.k < 1:
@@ -229,4 +240,4 @@ def main(argv: list[str] | None = None, client=None) -> None:
     elif args.command == "search":
         run_search(client, args.question, args.isin, args.k)
     else:
-        run_ask(client, args.question, args.k, args.rerank)
+        run_ask(client, args.question, args.k, args.rerank or CONFIG.rerank.enabled)

@@ -166,6 +166,7 @@ def ask(
     chat=ollama.chat,
     rerank_fn=None,
     rerank_depth: int = RERANK_DEPTH,
+    embedding_model: str = DEFAULT_MODEL,
 ) -> AskResult:
     """Detect the fund, retrieve k chunks, generate, check, retry once if needed.
 
@@ -200,8 +201,8 @@ def ask(
             f"ISIN not in the index: {', '.join(detection.unknown_isins)}", []
         )
 
-    query = embed_fn([question], "query", model=DEFAULT_MODEL)[0]
-    ranked = search(collection, query, DEFAULT_MODEL, list(detection.isins))
+    query = embed_fn([question], "query", model=embedding_model)[0]
+    ranked = search(collection, query, embedding_model, list(detection.isins))
     timings = {}
     if rerank_fn is None:
         chunks = top_chunks(collection, ranked, k)
