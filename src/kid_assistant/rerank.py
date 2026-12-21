@@ -6,15 +6,17 @@ import numpy as np
 
 RERANK_MODEL = "cross-encoder/ms-marco-MiniLM-L6-v2"
 RERANK_DEPTH = 20
+RERANK_DEVICE = "cpu"
 
 type PredictFn = Callable[[list[tuple[str, str]]], np.ndarray]
 
 
-def load_predict(model: str = RERANK_MODEL) -> PredictFn:
+def load_predict(model: str = RERANK_MODEL, device: str = RERANK_DEVICE) -> PredictFn:
     # Imported here so the package still imports without the optional group (and in CI).
     from sentence_transformers import CrossEncoder
 
-    return CrossEncoder(model).predict
+    # CPU on purpose: the step 4 container cannot use the Apple GPU.
+    return CrossEncoder(model, device=device).predict
 
 
 def rerank(
