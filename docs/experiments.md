@@ -683,3 +683,46 @@ dev-006 was checked and is not a failure: "entry up to USD 500 and exit up to US
 **The two largest causes and the fixes to measure in task 3.**
 1. Layout quotes (5 of 6 false refusals): one retry naming the failed quote, only for answers that lost all their citations ("your quote is not in block N; copy one line exactly as printed"); and list markers such as "(2)" removed before matching (unlike a gappy rule, this cannot drop a "not").
 2. Unsupported details (3 answers): a numbers-in-answer check (every number in the answer must appear in a kept quote); catches 002 and 005, not 018 ("five" is a word). What happens when it fails (retry, refusal or flag) is decided in task 3.
+
+## Step 2: fixes for the false refusals, and the reranker end to end (week 5 task 3, Mon 21 Dec 2026)
+
+**Rule.** One change at a time against a same-day baseline (`traces/dev30_baseline_r1.jsonl`: 6 false refusals of 26 answerable, 0 false answers of 4, 0 wrong-fund answers, 3 answers with numbers no kept quote supports). Changes to the check are measured offline on the saved replies (no model call, exact); changes to what the model sees are measured with a live run of the 30 dev questions. A fix is kept if false refusals go down and no false or wrong-fund answer appears.
+
+**Fix (a): list markers ignored in the quote match (rule A2, `25ece36`).** "(1)" to "(99)" are removed from both the quote and the block before the substring test, so no word can go missing (a dropped "not" still fails). Offline on r1 (`kid-scratch/rescore_dev30.py`, which reproduces the live rule A on 30 of 30): false refusals 6 to 5 (dev-015), no other change. Prediction 6 to 5: right. Two tests: the rescue, and a quote missing a word still failing.
+
+**Fix (b): numbers in the answer that no kept quote supports (`c78af5b`).** `unsupported_numbers()` compares number values (thousands separators ignored, ISINs removed) in the answer with those in the kept quotes, the question and the cited fund's name. Offline on r1 it flags dev-002 (400), dev-005 (4) and dev-010 (5 and 10,000: right statements taken from the context but not quoted); it cannot see dev-018 ("five", a word). Prediction 4 flags: wrong (3).
+
+**Fix (c): one retry (`28226a3`, revised in `c205f0a`).** If every quote is dropped, or if the answer holds unsupported numbers, the model gets its reply back with each problem named ("copy the words of one line exactly as printed"), in the same conversation. Live run `dev30_retry` (first replies identical to r1 on 30 of 30, so only retried questions could change): 8 retries.
+- Quote retries rescued dev-008 and dev-009 (both correct; dev-009's retry quoted only the rate line, the gold convention of 25 Nov). dev-003, 007 and 030 stayed refused: the retry joined the same lines again, or (003) gave up.
+- Number retries changed the answer text on 0 of 3.
+- False refusals 5 to 3. Predictions (2 false refusals, 1 answer still flagged): wrong (3 and 3).
+- Infrastructure: the retry of dev-030, the longest prompt of the set, crashed Ollama's mlx runner (Metal out of memory, 8 GB shared with macOS and open apps). Rerun alone after freeing memory (rule of 6 Dec); its first reply, on a freshly loaded model, equalled r1's. The crash exposed a bug: a failed retry call ended `kid ask` and lost a first result it already had.
+
+**Decision, `c205f0a`.** The retry runs only when the model answered and every quote was dropped (at most 2 calls); unsupported numbers are flagged in the result and the trace, not retried; a failed retry call or an invalid retry reply keeps the first result, with the reason in `retry_error`. Final run `dev30_final`:
+
+| Run | False refusals (of 26) | Still refused | False answers (of 4) | Wrong fund | Answers with unsupported numbers |
+|---|---|---|---|---|---|
+| r1, baseline | 6 | 003, 007, 008, 009, 015, 030 | 0 | 0 | 3 |
+| + rule A2 (offline) | 5 | 003, 007, 008, 009, 030 | 0 | 0 | 3 |
+| + retry, final | 3 | 003, 007, 030 | 0 | 0 | 3 (flagged: 002, 005, 010) |
+
+The three left are all layout cases (Invesco's interleaved columns, the Pictet entry-cost row, a cost label and its rate on different lines): fixing them needs a different reading order from the parser, beyond step 2. They go into the README limitations with the unsupported details (flagged, not removed; dev-018's "five share classes" is not caught).
+
+**Determinism, correcting task 2.** Task 2 concluded that runs are reproducible bit for bit within a day. A third comparison says otherwise: the retry run and the final run (same day, same prompts, but a different sequence of requests, since dev-005 no longer retried) gave identical first replies on 27 of 30 (dev-008 and dev-010 among the three, worded differently). Earlier same-day comparisons were 30 of 30. No outcome has flipped within a day in four comparisons. Comparisons are therefore judged on outcomes (answered or refused, fact, fund), not on identical text; the cause of the drift is not found.
+
+**Reranker end to end (`67dd83b`, `kid ask --rerank`, under the rule written in "Step 2: reranking with a cross-encoder").** `dev30_rerank` against `dev30_final`, same code otherwise:
+
+| | Without reranker | With reranker |
+|---|---|---|
+| False refusals (of 26) | 3 | 4 (dev-009 lost) |
+| False answers / wrong-fund answers | 0 / 0 | 0 / 0 |
+| Ordered blocks in the prompt changed | | 24 of 30 |
+| Rerank time per question | | median 0.41 s |
+| Peak memory of the Python process | | 607 MB |
+| Swap in use, before and after the run | | 4.1 GB to 7.0 GB |
+
+The swap was already at 4.1 GB before the run and was not measured for the run without the reranker, so its growth is not attributed to the reranker. Predictions: 3 false refusals (4) and 12 changed contexts (24) wrong; one changed outcome right, in the reranker's disfavour.
+
+**Decision: the reranker is not adopted.** The retrieval gain (+1 hit@1, dev-026) did not carry to the answers, and the new block order cost a correct answer. The code, its test, the optional dependency group and `kid ask --rerank` (off by default) are kept.
+
+**Still open in task 3:** `config.toml` (model names, k, chunker, rule, attempts in one file, copied into every trace).
