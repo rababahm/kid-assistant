@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 import chromadb
 import numpy as np
+import ollama
 import pytest
 
 from kid_assistant.answer import REFUSAL, Answer
@@ -190,7 +191,7 @@ def test_k_below_one_raises_before_any_model_call(collection):
 
 
 class SequenceChat:
-    """Returns the given replies in order and records every call."""
+    """Returns the given replies in order (raises a reply that is an exception)."""
 
     def __init__(self, *contents):
         self.contents = list(contents)
@@ -198,14 +199,18 @@ class SequenceChat:
 
     def __call__(self, **kwargs):
         self.calls.append(kwargs)
+        content = self.contents[len(self.calls) - 1]
+        if isinstance(content, Exception):
+            raise content
         return SimpleNamespace(
-            message=SimpleNamespace(content=self.contents[len(self.calls) - 1]),
+            message=SimpleNamespace(content=content),
             prompt_eval_count=100,
             eval_count=10,
         )
 
 
 NUMBER_400 = reply([(1, "5.00% of the amount")], answer="Up to 5.00%, at most 400 EUR.")
+INVENTED = reply([(1, "Entry costs 0.00%")])
 
 
 def test_failed_quotes_get_one_retry_that_can_rescue_the_answer(collection):
@@ -225,18 +230,10 @@ def test_failed_quotes_get_one_retry_that_can_rescue_the_answer(collection):
     assert (result.prompt_tokens, result.output_tokens) == (200, 20)
 
 
-def test_unsupported_numbers_get_a_retry_and_stay_flagged(collection):
-    chat = SequenceChat(NUMBER_400, NUMBER_400)
+def test_unsupported_numbers_are_flagged_without_a_retry(collection):
+    chat = SequenceChat(NUMBER_400)
     result = run(collection, "Entry costs of Fund Alpha?", chat)
-    assert result.attempts == 2
-    assert "400" in chat.calls[1]["messages"][3]["content"]
-    assert result.checked.answer == "Up to 5.00%, at most 400 EUR."
-    assert result.unsupported_numbers == (400.0,)
-
-
-def test_a_retry_never_turns_an_answer_into_a_refusal(collection):
-    chat = SequenceChat(NUMBER_400, reply([], found=False, answer=REFUSAL))
-    result = run(collection, "Entry costs of Fund Alpha?", chat)
+    assert (len(chat.calls), result.attempts) == (1, 1)
     assert result.checked.answer == "Up to 5.00%, at most 400 EUR."
     assert result.unsupported_numbers == (400.0,)
 
@@ -254,8 +251,17 @@ def test_no_retry_when_nothing_is_wrong(collection, content):
 
 
 def test_an_invalid_retry_keeps_the_first_result(collection):
-    chat = SequenceChat(reply([(1, "Entry costs 0.00%")]), "not json")
+    chat = SequenceChat(INVENTED, "not json")
     result = run(collection, "Entry costs of Fund Alpha?", chat)
     assert result.checked.answer == REFUSAL
     assert result.retry_error.startswith("invalid reply")
     assert result.raw_retry == "not json"
+
+
+def test_a_failed_retry_call_keeps_the_first_result(collection):
+    chat = SequenceChat(INVENTED, ollama.ResponseError("Insufficient Memory", 500))
+    result = run(collection, "Entry costs of Fund Alpha?", chat)
+    assert result.attempts == 2
+    assert result.checked.answer == REFUSAL
+    assert result.retry_error.startswith("retry call failed")
+    assert result.raw_retry is None

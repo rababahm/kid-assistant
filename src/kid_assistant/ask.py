@@ -4,10 +4,11 @@ The system message holds the fixed rules (the same for every question, so its
 prefix can be reused from the KV cache); the user message is built per
 question, documents first and the question last.
 
-One retry, as in extraction: if every quote was dropped, or the answer holds
-numbers no kept quote supports, the model gets its reply back with the problems
-named. A retry never turns an answer into a refusal: if the first reply was an
-answer and the retry refuses, the first answer is kept, its numbers flagged.
+One retry, as in extraction: if the model answered but every quote was dropped,
+it gets its reply back with each failed quote named. Numbers in the answer that
+no kept quote supports are flagged in the result, not retried (a retry fixed
+none of them on the dev questions, 21 Dec). A failed retry call (an Ollama error)
+or an invalid retry reply keeps the first result, with the reason recorded.
 """
 
 import hashlib
@@ -98,32 +99,29 @@ def flagged_numbers(question: str, checked: CheckedAnswer) -> tuple[float, ...]:
     return tuple(unsupported_numbers(checked.answer, question, checked.citations))
 
 
-def retry_feedback(checked: CheckedAnswer, numbers: tuple[float, ...]) -> str | None:
-    """The message naming what went wrong, or None if no retry is needed."""
-    problems = []
+def retry_feedback(checked: CheckedAnswer) -> str | None:
+    """The message naming each failed quote, or None if no retry is needed.
+
+    A retry is needed only when the model answered and the check dropped every
+    quote; a refusal by the model itself is final.
+    """
     quotes_failed = (
         checked.answer == REFUSAL
         and checked.dropped
         and all(d.reason in QUOTE_REASONS for d in checked.dropped)
     )
-    if quotes_failed:
-        for d in checked.dropped:
-            if d.reason == "no such block":
-                problems.append(f"- There is no document {d.block}.")
-            else:
-                problems.append(
-                    f'- The quote for document {d.block} is not in that document: "{d.quote}". '
-                    "Copy the words of one line exactly as printed in its "
-                    "<document_content>; do not join words from different lines."
-                )
-    if numbers:
-        listed = ", ".join(f"{n:g}" for n in numbers)
-        problems.append(
-            f"- These numbers in your answer are in none of your quotes: {listed}. "
-            "Remove them from the answer, or add a quote that contains them."
-        )
-    if not problems:
+    if not quotes_failed:
         return None
+    problems = []
+    for d in checked.dropped:
+        if d.reason == "no such block":
+            problems.append(f"- There is no document {d.block}.")
+        else:
+            problems.append(
+                f'- The quote for document {d.block} is not in that document: "{d.quote}". '
+                "Copy the words of one line exactly as printed in its "
+                "<document_content>; do not join words from different lines."
+            )
     return "\n".join(
         [
             "Your reply cannot be accepted as it is:",
@@ -150,7 +148,7 @@ class AskResult:
     attempts: int = 0  # model calls made
     retry_feedback: str | None = None
     raw_retry: str | None = None
-    retry_error: str | None = None  # the retry reply was invalid; first result kept
+    retry_error: str | None = None  # the retry failed or was invalid; first result kept
     unsupported_numbers: tuple[
         float, ...
     ] = ()  # in the final answer, no quote has them
@@ -221,28 +219,30 @@ def ask(
     raw = response.message.content
     prompt_tokens, output_tokens = response.prompt_eval_count, response.eval_count
     checked, error = check_reply(raw, chunks)
-    numbers = flagged_numbers(question, checked)
     attempts = 1
 
-    feedback = retry_feedback(checked, numbers) if error is None else None
+    feedback = retry_feedback(checked) if error is None else None
     raw_retry = retry_error = None
     if feedback is not None and attempts < MAX_ATTEMPTS:
-        retry = generate(
-            [
-                *messages,
-                {"role": "assistant", "content": raw},
-                {"role": "user", "content": feedback},
-            ]
-        )
         attempts += 1
-        raw_retry = retry.message.content
-        prompt_tokens = (prompt_tokens or 0) + (retry.prompt_eval_count or 0)
-        output_tokens = (output_tokens or 0) + (retry.eval_count or 0)
-        checked_retry, retry_error = check_reply(raw_retry, chunks)
-        answer_lost = checked.answer != REFUSAL and checked_retry.answer == REFUSAL
-        if retry_error is None and not answer_lost:
-            checked = checked_retry
-            numbers = flagged_numbers(question, checked)
+        try:
+            retry = generate(
+                [
+                    *messages,
+                    {"role": "assistant", "content": raw},
+                    {"role": "user", "content": feedback},
+                ]
+            )
+        except (ollama.ResponseError, ConnectionError) as failed:
+            retry_error = f"retry call failed: {failed}"
+        else:
+            raw_retry = retry.message.content
+            prompt_tokens = (prompt_tokens or 0) + (retry.prompt_eval_count or 0)
+            output_tokens = (output_tokens or 0) + (retry.eval_count or 0)
+            checked_retry, retry_error = check_reply(raw_retry, chunks)
+            if retry_error is None:
+                checked = checked_retry
+    numbers = flagged_numbers(question, checked)
 
     return AskResult(
         question=question,
