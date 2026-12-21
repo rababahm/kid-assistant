@@ -4,11 +4,13 @@ The model cites a block number and a quote; page and ISIN always come from the
 chunk's metadata, never from the model.
 """
 
+import re
 from dataclasses import dataclass
 
 from pydantic import BaseModel, Field
 
 REFUSAL = "I cannot find the answer in the provided documents."
+LIST_MARKER = re.compile(r"\(\d{1,2}\)")
 
 
 class Citation(BaseModel):
@@ -74,7 +76,12 @@ def squash(text: str) -> str:
 
 
 def quote_in(quote: str, text: str) -> bool:
-    return squash(quote) in squash(text)
+    """Exact match after collapsing whitespace, list markers such as "(2)" ignored.
+
+    Markers are removed on both sides, so no word can go missing (a dropped
+    "not" still fails).
+    """
+    return squash(LIST_MARKER.sub(" ", quote)) in squash(LIST_MARKER.sub(" ", text))
 
 
 def refusal(dropped: list[Dropped]) -> CheckedAnswer:

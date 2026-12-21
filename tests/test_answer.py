@@ -127,3 +127,15 @@ def test_refusal_text_with_found_true_is_the_refusal():
 def test_refusal_has_one_exact_form():
     checked = check_answer(answer(found=False), CHUNKS)
     assert checked.answer == "I cannot find the answer in the provided documents."
+
+
+def test_quote_in_ignores_list_markers():
+    text = "via email; and/or\n(2) You may send your complaint in writing"
+    assert quote_in("and/or You may send your complaint", text)
+
+
+def test_quote_in_markers_never_drop_a_word():
+    text = "We do not charge an entry fee (1) for this product."
+    quote = "We do charge an entry fee"
+    assert all(w in text.split() for w in quote.split())  # precondition
+    assert not quote_in(quote, text)

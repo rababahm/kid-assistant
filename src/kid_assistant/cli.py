@@ -46,7 +46,7 @@ MODEL = DEFAULT_MODEL
 COLLECTION = collection_name(CHUNKER, MODEL, HEADER)
 SNIPPET = 120
 TRACE_FILE = Path("traces/ask.jsonl")
-MATCHING_RULE = "A: quote is a substring of its block after collapsing whitespace"
+MATCHING_RULE = "A2: substring after collapsing whitespace, list markers removed"
 
 
 def fail(message: str) -> NoReturn:
