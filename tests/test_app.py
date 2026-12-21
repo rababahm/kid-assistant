@@ -1,10 +1,15 @@
 """Tests for the chat page's formatting; no Gradio needed."""
 
+import os
 import subprocess
 import sys
+import types
 
+import pytest
+
+from kid_assistant import cli
 from kid_assistant.answer import REFUSAL, CheckedAnswer, CheckedCitation
-from kid_assistant.app import format_reply
+from kid_assistant.app import format_reply, load_gradio
 from kid_assistant.ask import AskResult
 from kid_assistant.funds import Detection
 
@@ -133,3 +138,46 @@ def test_importing_the_app_does_not_import_gradio():
         [sys.executable, "-c", code], capture_output=True, text=True, check=True
     )
     assert out.stdout.strip() == "False"
+
+
+def fake_gradio(monkeypatch, file: str | None) -> types.ModuleType:
+    module = types.ModuleType("gradio")
+    module.__file__ = file
+    monkeypatch.setitem(sys.modules, "gradio", module)  # `import gradio` finds it
+    return module
+
+
+def test_load_gradio_turns_analytics_off_when_unset(monkeypatch):
+    monkeypatch.setenv("GRADIO_ANALYTICS_ENABLED", "x")  # so the undo removes it
+    monkeypatch.delenv("GRADIO_ANALYTICS_ENABLED")
+    module = fake_gradio(monkeypatch, "/site-packages/gradio/__init__.py")
+    assert load_gradio() is module
+    assert os.environ["GRADIO_ANALYTICS_ENABLED"] == "False"
+
+
+def test_load_gradio_keeps_an_explicit_choice(monkeypatch):
+    monkeypatch.setenv("GRADIO_ANALYTICS_ENABLED", "True")
+    fake_gradio(monkeypatch, "/site-packages/gradio/__init__.py")
+    load_gradio()
+    assert os.environ["GRADIO_ANALYTICS_ENABLED"] == "True"
+
+
+def test_load_gradio_refuses_an_empty_leftover_folder(monkeypatch):
+    fake_gradio(monkeypatch, None)
+    with pytest.raises(ImportError, match="not installed"):
+        load_gradio()
+
+
+def test_kid_app_without_gradio_exits_2_before_opening_the_index(monkeypatch, capsys):
+    def missing():
+        raise ImportError("no gradio")
+
+    def must_not_open(client):
+        raise AssertionError("the index was opened")
+
+    monkeypatch.setattr(cli, "load_gradio", missing)
+    monkeypatch.setattr(cli, "open_index", must_not_open)
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["app"], client=object())
+    assert exit_info.value.code == 2
+    assert "uv run --group app kid app" in capsys.readouterr().err

@@ -5,6 +5,7 @@ Gradio is imported only by load_gradio, so this module and its tests run in CI
 without the app group.
 """
 
+import os
 from collections.abc import Callable
 
 from kid_assistant.answer import squash
@@ -56,7 +57,8 @@ def format_reply(result: AskResult) -> tuple[str, str]:
 
 
 def load_gradio():
-    """The gradio module; ImportError if the app group is not installed."""
+    """The gradio module with analytics off; ImportError without the app group."""
+    os.environ.setdefault("GRADIO_ANALYTICS_ENABLED", "False")
     import gradio
 
     if gradio.__file__ is None:  # an empty folder left by an uninstall (hash_seed.txt)
