@@ -183,3 +183,32 @@ week 8.
 
 **Revisit if.** The test questions show dense missing exact-token questions
 (ISINs, index names such as €STR) that BM25 gets right.
+
+### Reranker: measured, not adopted (21 Dec 2026)
+
+**Tried:** `cross-encoder/ms-marco-MiniLM-L6-v2` (22M parameters, English, CPU) reorders the
+dense top 20 (fund filter on, header plus chunk text) and the top 5 go to the generator.
+Optional dependency group `rerank` (sentence-transformers, torch: about +760 MB in `.venv`).
+`BAAI/bge-reranker-v2-m3` was not tried: about 1.2 GB next to the generation model on 8 GB.
+
+**Retrieval, 26 answerable development questions, 20 KIDs** (`721e851`): single-fund hit@1
+24/25 to 25/25 (dev-026, gold page from rank 3 to 1), MRR 0.973 to 1.000, no question lost;
+the top 5 pages changed on 12 of 26 questions; median 0.21 s per question; process peak memory
+about 0.9 GB. Every change was on a question with no fund filter.
+
+**End to end, `kid ask --rerank` on the 30 development questions, same day as the baseline**
+(`96aa6f4`). Rule written before the run: adopt only if false refusals go down.
+False refusals 3/26 to 4/26 (dev-009 lost), false answers 0/4 both, wrong-fund answers 0 both;
+the ordered blocks changed on 24 of 30 questions; median +0.41 s per question.
+
+**Decision:** not adopted. The retrieval gain is one question, on a metric already near its
+ceiling, and it did not survive end to end. Kept as an option: `kid ask --rerank`, or
+`[rerank] enabled = true` in `config.toml`, with `uv run --group rerank`.
+
+**Revisit** if the step 3 question set shows retrieval misses that the fund filter cannot fix
+(questions naming no fund), or with a larger index.
+
+**Environment note:** adding the `app` group on 21 Dec (`3b08f07`) lowered `tomlkit` from
+0.15.3 to 0.14.0 in the shared lock file, which the `rerank` group also uses (through
+`transformers` and `kernels`). The numbers above were measured with 0.15.3; the change is not
+expected to matter and was not rerun.
