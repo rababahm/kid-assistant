@@ -187,3 +187,75 @@ def test_kept_citations_are_always_retrieved_pages(collection):
 def test_k_below_one_raises_before_any_model_call(collection):
     with pytest.raises(ValueError, match="k must be at least 1"):
         run(collection, "anything", no_call, k=0, embed_fn=no_call)
+
+
+class SequenceChat:
+    """Returns the given replies in order and records every call."""
+
+    def __init__(self, *contents):
+        self.contents = list(contents)
+        self.calls = []
+
+    def __call__(self, **kwargs):
+        self.calls.append(kwargs)
+        return SimpleNamespace(
+            message=SimpleNamespace(content=self.contents[len(self.calls) - 1]),
+            prompt_eval_count=100,
+            eval_count=10,
+        )
+
+
+NUMBER_400 = reply([(1, "5.00% of the amount")], answer="Up to 5.00%, at most 400 EUR.")
+
+
+def test_failed_quotes_get_one_retry_that_can_rescue_the_answer(collection):
+    chat = SequenceChat(
+        reply([(1, "Entry costs 5.00% of the whole amount")]),
+        reply([(1, "5.00% of the amount")]),
+    )
+    result = run(collection, "Entry costs of Fund Alpha?", chat)
+    assert result.attempts == 2
+    assert result.checked.found
+    assert result.checked.answer == "Up to 5.00%."
+    first, retry = chat.calls
+    assert retry["messages"][:2] == first["messages"]
+    assert retry["messages"][2] == {"role": "assistant", "content": result.raw}
+    assert retry["messages"][3]["role"] == "user"
+    assert "is not in that document" in retry["messages"][3]["content"]
+    assert (result.prompt_tokens, result.output_tokens) == (200, 20)
+
+
+def test_unsupported_numbers_get_a_retry_and_stay_flagged(collection):
+    chat = SequenceChat(NUMBER_400, NUMBER_400)
+    result = run(collection, "Entry costs of Fund Alpha?", chat)
+    assert result.attempts == 2
+    assert "400" in chat.calls[1]["messages"][3]["content"]
+    assert result.checked.answer == "Up to 5.00%, at most 400 EUR."
+    assert result.unsupported_numbers == (400.0,)
+
+
+def test_a_retry_never_turns_an_answer_into_a_refusal(collection):
+    chat = SequenceChat(NUMBER_400, reply([], found=False, answer=REFUSAL))
+    result = run(collection, "Entry costs of Fund Alpha?", chat)
+    assert result.checked.answer == "Up to 5.00%, at most 400 EUR."
+    assert result.unsupported_numbers == (400.0,)
+
+
+@pytest.mark.parametrize(
+    "content",
+    [reply([(1, "5.00% of the amount")]), reply([], found=False, answer=REFUSAL)],
+    ids=["supported_answer", "model_refuses"],
+)
+def test_no_retry_when_nothing_is_wrong(collection, content):
+    chat = SequenceChat(content)
+    result = run(collection, "Entry costs of Fund Alpha?", chat)
+    assert (len(chat.calls), result.attempts) == (1, 1)
+    assert result.retry_feedback is None
+
+
+def test_an_invalid_retry_keeps_the_first_result(collection):
+    chat = SequenceChat(reply([(1, "Entry costs 0.00%")]), "not json")
+    result = run(collection, "Entry costs of Fund Alpha?", chat)
+    assert result.checked.answer == REFUSAL
+    assert result.retry_error.startswith("invalid reply")
+    assert result.raw_retry == "not json"

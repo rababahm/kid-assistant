@@ -24,7 +24,7 @@ import chromadb
 import ollama
 
 from kid_assistant.answer import squash
-from kid_assistant.ask import SYSTEM_SHA256, AskResult, ask, trace_record
+from kid_assistant.ask import MAX_ATTEMPTS, SYSTEM_SHA256, AskResult, ask, trace_record
 from kid_assistant.chunk import chunk_kids, load_kids, with_header
 from kid_assistant.embed import DEFAULT_MODEL, embed, model_digest
 from kid_assistant.extract import MODEL as GENERATION_MODEL
@@ -116,6 +116,16 @@ def print_answer(result: AskResult) -> None:
         print(f'kid: dropped [{d.block}] {d.reason}: "{d.quote}"', file=sys.stderr)
     if result.error:
         print(f"kid: {result.error}", file=sys.stderr)
+    if result.attempts > 1:
+        note = (
+            f"; retry reply unusable: {result.retry_error}"
+            if result.retry_error
+            else ""
+        )
+        print(f"kid: retried once{note}", file=sys.stderr)
+    if result.unsupported_numbers:
+        listed = ", ".join(f"{n:g}" for n in result.unsupported_numbers)
+        print(f"kid: numbers in no kept quote: {listed}", file=sys.stderr)
     times = ", ".join(f"{stage} {s:.1f} s" for stage, s in result.seconds.items())
     print(f"kid: {times}; trace in {TRACE_FILE}", file=sys.stderr)
 
@@ -166,6 +176,7 @@ def run_ask(client, question: str, k: int) -> None:
         "k": k,
         "retriever": "dense with the fund filter",
         "matching_rule": MATCHING_RULE,
+        "max_attempts": MAX_ATTEMPTS,
         "system_sha256": SYSTEM_SHA256,
         "ollama_version": ollama_version(),
         "git_commit": git_commit(),
