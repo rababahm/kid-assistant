@@ -609,3 +609,54 @@ deterministic for a given prompt, not stable when the prompt changes.
    classes". Faithfulness cases for week 7.
 
 **Limits.** One run per question; answers judged by eye; 24 questions, 4 unanswerable.
+
+## Step 2: reranking with a cross-encoder (week 5 task 1, Mon 21 Dec 2026)
+
+**Question.** Does a cross-encoder that rescores the dense top 20 chunks improve retrieval enough to earn its cost?
+
+**Set-up.**
+- Model: `cross-encoder/ms-marco-MiniLM-L6-v2` (22M parameters, trained on MS MARCO: Bing queries against web passages; English), on the CPU (the step 4 container cannot use the Apple GPU). sentence-transformers 6.3.0, torch 2.16.0, transformers 5.27.1. Model revision recorded in the run file.
+- Installed in an optional dependency group, `rerank` (`2dded59`): about 760 MB added to `.venv` (543 MB to 1.3 GB), 843 lines of `uv.lock`. Neither the default `uv sync` nor CI installs it.
+- `src/kid_assistant/rerank.py` (`1500776`, device `80f87db`): `rerank(question, texts, predict_fn) -> (indices, scores)`, best first, ties in input order, the scorer passed in (tests use a fake; 6 tests); `sentence_transformers` is imported inside `load_predict`, so the package imports without the group.
+- `scripts/eval_retrieval.py --rerank` (`ec77cc5`, completed by `80f87db`): fund filter, dense ranking, the first 20 chunks rescored on the same texts the embedding model sees (header plus chunk), the rest kept in dense order, then pages de-duplicated and scored as before. `ec77cc5` alone could not run (it imported a constant added only in `80f87db`); no test imports the scripts.
+- Same configuration as the dense run of 15 Dec: fixed chunks with the header, embeddinggemma, 20 KIDs (test KIDs as distractors), fund detection, 26 answerable dev questions (25 single-fund, 1 comparison).
+- Regression first: dense without `--rerank` after the code change is identical to `fixed_embeddinggemma_header_20kids_q30_detect_dense` except date, git and run (`ab3a9ee`; prediction: identical).
+
+**Toy check before the run** (`kid-scratch/rerank_toy.py`, four invented passages). Scores are raw logits (`activation Identity()`, -0.87 to 8.28), not 0 to 1: only their order is used. Two passages with identical text and different fund names in the header differed by 2.5: the model reads the header, so the reranker input is header plus chunk. Predictions (top passage, score range, gap below 1.0): all three wrong.
+
+**Predictions for the run** (written before it): single-fund hit@1 24/25, median 0.10 s per question, +400 MB at load.
+
+**Result** (`fixed_embeddinggemma_header_20kids_q30_detect_dense_rerank`, `53fb373`):
+
+| | Dense | Dense + rerank |
+|---|---|---|
+| Single-fund hit@1 (of 25) | 24 | 25 |
+| Single-fund MRR | 0.973 | 1.000 |
+| No-fund questions, hit@1 (of 6) | 5 | 6 |
+| Questions with a wrong-fund chunk in the top 5 chunks (of 26) | 3 | 4 |
+| Rerank time per question | | median 0.206 s, max 0.238 s |
+| Load (once, with a warm-up call) | | 4.5 s |
+| Peak memory of the process | 134 MB | 474 MB after load, 865 MB at the end |
+| Longest (question, chunk) pair | | 268 of 512 tokens (nothing truncated) |
+| Install size | | +760 MB |
+
+Predictions against results: hit@1 25, not 24; median 0.21 s, not 0.10; +340 MB at load, close to 400, but the peak grew to about +730 MB during reranking, which no prediction covered.
+
+**What changed, question by question** (all on questions without a fund filter):
+- dev-026 (no fund, ICE BofA and €STR): gold from rank 3 to rank 1. The one hit@1 gain; dense had Atlas first by 0.004.
+- dev-025 (no fund, CoCos): wrong-fund chunks in the top 5, 3 to 2.
+- dev-029 ("Patrimonie", misspelt, so no filter): wrong-fund chunks 0 to 1; top 1 still right.
+- dev-030 (comparison): reciprocal rank 0.5 to 0.33 (the second fund from distinct rank 2 to 3); both funds still in the top 5.
+- On filtered questions the reranker only reorders chunks of the right fund, so hit@1 cannot move there. The top 5 pages changed on 12 of 26 questions; the total number of wrong-fund chunks is unchanged.
+
+**Findings.**
+- Retrieval gain: +1 / -0 paired against dense, one discordant question, not distinguishable from noise; dev is in-sample and saturated (dense was at 24/25, so +1 was the ceiling).
+- The gain is where dense is weakest: no-fund questions, where the cross-encoder reads question and header together.
+- Time is negligible next to 15 to 18 s of generation. Memory is the real cost on an 8 GB Mac: about 0.7 GB at peak next to qwen3.5:4b's 4.1 to 4.7 GB, plus torch in the Docker image (week 10).
+- The generator's input changes on 12 of 26 questions, and its effect on answers is not measured. The main open failure, 6/20 false refusals from the quote check, depends on which chunks are in the top 5.
+
+**Decision: deferred to task 3, under a rule written now (before any answer run).**
+- `kid ask` gets a `--rerank` flag, off by default (default install, CI and Docker stay without torch).
+- In task 3, `kid ask` is run on the 30 dev questions with and without `--rerank`, alongside the quote-check fixes.
+- Adopt the reranker only if false refusals go down, no new wrong or wrong-fund answer appears, and `kid ask` does not swap (peak memory with qwen loaded stays under about 7 GB). Otherwise: not in the product; code and the optional group kept, result recorded as above.
+- `BAAI/bge-reranker-v2-m3` (0.6B parameters, about 1.2 GB) not tried: too large next to the generation model on 8 GB, and MiniLM already reached the dev ceiling.
