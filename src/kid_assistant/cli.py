@@ -159,14 +159,8 @@ def run_search(client, question: str, isins: list[str] | None, k: int) -> None:
         print(format_hit(rank, hit))
 
 
-def run_ask(client, question: str, k: int, rerank: bool = False) -> None:
-    collection = open_index(client)
-    rerank_fn = None
-    if rerank:
-        try:
-            rerank_fn = load_predict()
-        except ImportError:
-            fail("--rerank needs the optional group: uv run --group rerank kid ask ...")
+def answer_and_trace(collection, question: str, k: int, rerank_fn=None) -> AskResult:
+    """Run ask() and append one trace line; shared by kid ask and the chat page."""
     result = ask(
         question,
         collection,
@@ -189,7 +183,7 @@ def run_ask(client, question: str, k: int, rerank: bool = False) -> None:
         "retriever": "dense with the fund filter",
         "rerank": (
             {"model": RERANK_MODEL, "depth": RERANK_DEPTH, "device": RERANK_DEVICE}
-            if rerank
+            if rerank_fn is not None
             else None
         ),
         "config_file": CONFIG.model_dump(),
@@ -203,7 +197,18 @@ def run_ask(client, question: str, k: int, rerank: bool = False) -> None:
     TRACE_FILE.parent.mkdir(parents=True, exist_ok=True)
     with TRACE_FILE.open("a", encoding="utf-8") as f:
         f.write(json.dumps(trace_record(result, config), ensure_ascii=False) + "\n")
-    print_answer(result)
+    return result
+
+
+def run_ask(client, question: str, k: int, rerank: bool = False) -> None:
+    collection = open_index(client)
+    rerank_fn = None
+    if rerank:
+        try:
+            rerank_fn = load_predict()
+        except ImportError:
+            fail("--rerank needs the optional group: uv run --group rerank kid ask ...")
+    print_answer(answer_and_trace(collection, question, k, rerank_fn))
 
 
 def main(argv: list[str] | None = None, client=None) -> None:
