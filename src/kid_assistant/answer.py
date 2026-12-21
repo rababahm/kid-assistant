@@ -47,8 +47,9 @@ class Answer(BaseModel):
 
 @dataclass(frozen=True)
 class CheckedCitation:
-    """A citation that passed the check, with page and ISIN from the chunk."""
+    """A citation that passed the check: its block, and page and ISIN from the chunk."""
 
+    block: int
     kid_id: str
     isin: str
     fund: str
@@ -131,6 +132,7 @@ def check_answer(reply: Answer, chunks: list[dict]) -> CheckedAnswer:
             continue
         kept.append(
             CheckedCitation(
+                block=citation.block,
                 kid_id=chunk["kid_id"],
                 isin=chunk["isin"],
                 fund=chunk["fund"],

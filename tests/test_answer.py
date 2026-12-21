@@ -157,6 +157,7 @@ def test_numbers_reads_thousands_and_ignores_isins():
 def test_unsupported_numbers_flags_a_number_in_no_quote():
     cited = [
         CheckedCitation(
+            block=1,
             kid_id="k",
             isin="FR0010135103",
             fund="Carmignac Patrimoine",
@@ -172,6 +173,7 @@ def test_unsupported_numbers_flags_a_number_in_no_quote():
 def test_unsupported_numbers_allows_question_and_fund_name():
     cited = [
         CheckedCitation(
+            block=1,
             kid_id="k",
             isin="IE00B14X4S71",
             fund="iShares $ Treasury Bond 1-3yr UCITS ETF",
