@@ -1,11 +1,24 @@
 """The chat page: `kid app` (needs the optional group: uv run --group app kid app).
 
 format_reply turns one AskResult into the two Markdown strings the page shows.
-It imports nothing from Gradio, so it is tested in CI without the app group.
+Gradio is imported only by load_gradio, so this module and its tests run in CI
+without the app group.
 """
+
+from collections.abc import Callable
 
 from kid_assistant.answer import squash
 from kid_assistant.ask import AskResult
+
+TITLE = "KID assistant"
+DESCRIPTION = (
+    "Questions about 20 fund Key Information Documents. Answers cite fund and page, "
+    "or say they cannot be found. One question at a time: earlier turns are not used."
+)
+EXAMPLES = [
+    "What are the total costs after one year for Pictet Gold P USD?",
+    "What is the risk indicator of the Amundi MSCI Emerging Markets ETF?",
+]
 
 
 def source_name(fund: str, share_class: str | None) -> str:
@@ -40,3 +53,33 @@ def format_reply(result: AskResult) -> tuple[str, str]:
         )
         blocks.append(f"{heading}\n\n```text\n{chunk['text']}\n```")
     return answer_md, "\n\n".join(blocks)
+
+
+def load_gradio():
+    """The gradio module; ImportError if the app group is not installed."""
+    import gradio
+
+    if gradio.__file__ is None:  # an empty folder left by an uninstall (hash_seed.txt)
+        raise ImportError("gradio is not installed")
+    return gradio
+
+
+def build_app(gr, answer_fn: Callable[[str], AskResult]):
+    """The page: one chat message per answer, the passages in a fold-out."""
+
+    def respond(message: str, history: list) -> list:
+        answer_md, passages_md = format_reply(answer_fn(message))
+        replies = [gr.ChatMessage(role="assistant", content=answer_md)]
+        if passages_md:
+            replies.append(
+                gr.ChatMessage(
+                    role="assistant",
+                    content=passages_md,
+                    metadata={"title": "Retrieved passages", "status": "done"},
+                )
+            )
+        return replies
+
+    return gr.ChatInterface(
+        respond, title=TITLE, description=DESCRIPTION, examples=EXAMPLES
+    )

@@ -3,12 +3,13 @@
     kid index                       index the 20 English KIDs (dev and test)
     kid search "..." [--isin X] [-k 5]
     kid ask "..." [-k 5] [--rerank] cited answer or the fixed refusal
+    kid app [-k 5]                  chat page (uv run --group app kid app)
 
 The configuration is read from config.toml (the choice of docs/decisions.md
 sections 3 to 5: fixed chunks with the context header, embedded with
 embeddinggemma, dense retrieval with the fund filter, k = 5, no reranker).
-Every `kid ask` appends one JSON line to traces/ask.jsonl (ignored by Git),
-with the configuration and its sha256.
+Every `kid ask` and every answer on the chat page appends one JSON line to
+traces/ask.jsonl (ignored by Git), with the configuration and its sha256.
 """
 
 import argparse
@@ -25,6 +26,7 @@ import chromadb
 import ollama
 
 from kid_assistant.answer import squash
+from kid_assistant.app import build_app, load_gradio
 from kid_assistant.ask import MAX_ATTEMPTS, SYSTEM_SHA256, AskResult, ask, trace_record
 from kid_assistant.chunk import chunk_kids, load_kids, with_header
 from kid_assistant.config import load_config
@@ -211,6 +213,25 @@ def run_ask(client, question: str, k: int, rerank: bool = False) -> None:
     print_answer(answer_and_trace(collection, question, k, rerank_fn))
 
 
+def run_app(client, k: int) -> None:
+    """The chat page; refused before the index is opened if Gradio is missing."""
+    try:
+        gr = load_gradio()
+    except ImportError:
+        fail("the chat page needs the optional group: uv run --group app kid app")
+    collection = open_index(client)
+    rerank_fn = None
+    if CONFIG.rerank.enabled:
+        try:
+            rerank_fn = load_predict()
+        except ImportError:
+            fail("config.toml enables the reranker: add --group rerank")
+    page = build_app(
+        gr, lambda question: answer_and_trace(collection, question, k, rerank_fn)
+    )
+    page.launch()
+
+
 def main(argv: list[str] | None = None, client=None) -> None:
     parser = argparse.ArgumentParser(prog="kid", description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
@@ -234,8 +255,12 @@ def main(argv: list[str] | None = None, client=None) -> None:
         help=f"rerank the top {RERANK_DEPTH} chunks with {RERANK_MODEL} "
         "(also on if config.toml says so)",
     )
+    app_parser = commands.add_parser("app", help="open the chat page (--group app)")
+    app_parser.add_argument(
+        "-k", type=int, default=CONFIG.retrieval.k, help="chunks in the prompt"
+    )
     args = parser.parse_args(argv)
-    if args.command in ("search", "ask") and args.k < 1:
+    if args.command in ("search", "ask", "app") and args.k < 1:
         parser.error("-k must be at least 1")
 
     if client is None:
@@ -244,5 +269,7 @@ def main(argv: list[str] | None = None, client=None) -> None:
         run_index(client)
     elif args.command == "search":
         run_search(client, args.question, args.isin, args.k)
-    else:
+    elif args.command == "ask":
         run_ask(client, args.question, args.k, args.rerank or CONFIG.rerank.enabled)
+    else:
+        run_app(client, args.k)
