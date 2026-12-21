@@ -1,8 +1,8 @@
 """Score retrieval on the answerable dev questions and write a run file.
 
-Usage: uv run python scripts/eval_retrieval.py --run <name>
+Usage: uv run [--group rerank] python scripts/eval_retrieval.py --run <name>
        [--model <embedding model>] [--chunker page|section|fixed] [--header]
-       [--distractors test] [--detect] [--retriever dense|bm25|hybrid]
+       [--distractors test] [--detect] [--retriever dense|bm25|hybrid] [--rerank]
 
 Questions are dev only: there is no option to load test questions.
 KIDs are dev only by default; --distractors test adds the 12 test KIDs to the
@@ -26,10 +26,22 @@ two, k = 60; the dense ranking is passed first, so an exact fusion tie keeps the
 dense order). The fund filter applies before ranking in all three. Comparison
 questions cannot be covered by one page, so their hit@1 is 0 by construction; the
 summary also reports hit@1, hit@5 and MRR on the other ("single-fund") questions.
+
+--rerank (dense only; needs the optional `rerank` dependency group) rescores the
+first RERANK_DEPTH chunks of the dense ranking with a cross-encoder, on the same
+texts the embedding model sees, and puts them first in their new order; the
+chunks after them keep their dense order. Reranker scores (logits) and cosines
+are on different scales, so with --rerank "top5_scores" holds reranker scores
+only, and None for a page first seen after the reranked chunks. The model runs
+on the CPU (the step 4 container cannot use the Apple GPU). The run file records
+the model revision, seconds per question, the longest (question, chunk) pair in
+tokens against the model's limit, and the peak memory of this process before
+and after loading the model (ru_maxrss: a peak, so an upper bound).
 """
 
 import argparse
 import json
+import resource
 import subprocess
 import sys
 from collections import defaultdict
@@ -37,6 +49,7 @@ from datetime import UTC, datetime
 from importlib.metadata import version
 from math import sqrt
 from pathlib import Path
+from time import perf_counter
 
 import numpy as np
 
@@ -60,6 +73,13 @@ from kid_assistant.lexical import (
     build_bm25,
 )
 from kid_assistant.metrics import dedupe, hit_at_k, recall_at_k, reciprocal_rank
+from kid_assistant.rerank import (
+    RERANK_DEPTH,
+    RERANK_DEVICE,
+    RERANK_MODEL,
+    load_predict,
+    rerank,
+)
 from kid_assistant.retrieve import top_k
 
 MANIFEST = Path("data/manifest.csv")
@@ -151,10 +171,15 @@ def score(
     detections: list[Detection] | None = None,
     retriever: str = "dense",
     bm25_matrix: np.ndarray | None = None,
+    texts: list[str] | None = None,
+    rerank_fn=None,
+    pair_tokens_fn=None,
 ) -> list[dict]:
     """Rank the candidate chunks for every question and compute the metrics."""
     if retriever not in RETRIEVERS:
         raise ValueError(f"unknown retriever {retriever!r}")
+    if rerank_fn is not None and (retriever != "dense" or texts is None):
+        raise ValueError("reranking needs the dense retriever and the chunk texts")
     if detections is None:
         detections = [None] * len(questions)
     results = []
@@ -164,8 +189,22 @@ def score(
         rows = candidate_rows(chunks, detection)
         bm25_row = None if bm25_matrix is None else bm25_matrix[n]
         idx, scores = rank_rows(rows, retriever, query, doc_matrix, bm25_row)
+        rerank_info = {"rerank_seconds": None, "n_reranked": 0, "max_pair_tokens": None}
+        if rerank_fn is not None and idx:
+            head = idx[:RERANK_DEPTH]
+            head_texts = [texts[i] for i in head]
+            start = perf_counter()
+            order, scores = rerank(question["question"], head_texts, rerank_fn)
+            rerank_info["rerank_seconds"] = perf_counter() - start
+            rerank_info["n_reranked"] = len(head)
+            idx = [head[j] for j in order] + idx[RERANK_DEPTH:]
+            if pair_tokens_fn is not None:
+                rerank_info["max_pair_tokens"] = max(
+                    pair_tokens_fn(question["question"], t) for t in head_texts
+                )
         ranked = [(chunks[i]["kid_id"], chunks[i]["page"]) for i in idx]
-        best = page_scores(ranked, scores)
+        # With --rerank, scores covers only the reranked head of the ranking.
+        best = page_scores(ranked[: len(scores)], scores)
         top5 = dedupe(ranked)[:5]
         gold = gold_of(question)
         gold_kids = {kid_id for kid_id, _ in gold}
@@ -179,7 +218,7 @@ def score(
             "rr": reciprocal_rank(ranked, gold, match),
             "recall@5": recall_at_k(ranked, gold, 5, match),
             "top5": top5,
-            "top5_scores": [best[p] for p in top5],
+            "top5_scores": [best.get(p) for p in top5],
             "wrong_fund_chunks5": sum(
                 kid_id not in gold_kids for kid_id, _ in ranked[:5]
             ),
@@ -189,6 +228,8 @@ def score(
             result["unknown_isins"] = list(detection.unknown_isins)
             result["matched"] = list(detection.matched)
             result["n_candidates"] = len(rows)
+        if rerank_fn is not None:
+            result.update(rerank_info)
         results.append(result)
     return results
 
@@ -234,6 +275,20 @@ def summarise(results: list[dict]) -> dict:
     return summary
 
 
+def peak_rss_mb() -> float:
+    """Peak resident memory of this process so far, in MB."""
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return peak / 2**20 if sys.platform == "darwin" else peak / 2**10  # bytes vs KB
+
+
+def hf_revision(model: str) -> str | None:
+    """Commit hash of the cached Hugging Face model (refs/main), or None."""
+    from huggingface_hub.constants import HF_HUB_CACHE
+
+    ref = Path(HF_HUB_CACHE) / f"models--{model.replace('/', '--')}" / "refs" / "main"
+    return ref.read_text().strip() if ref.exists() else None
+
+
 def git_state() -> dict:
     commit = subprocess.run(
         ["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True
@@ -248,8 +303,10 @@ def print_report(results: list[dict], summary: dict) -> None:
     for r in results:
         top1 = "{} p{}".format(*r["top5"][0]) if r["top5"] else "none"
         scores = r["top5_scores"]
-        margin = f"{scores[0] - scores[1]:.3f}" if len(scores) > 1 else "-"
-        score = f"{scores[0]:.3f}" if scores else "-"
+        s0 = scores[0] if scores else None
+        s1 = scores[1] if len(scores) > 1 else None
+        score = "-" if s0 is None else f"{s0:.3f}"
+        margin = "-" if s0 is None or s1 is None else f"{s0 - s1:.3f}"
         filtered = "filtered" if r.get("detected_isins") else ""
         print(
             f"{r['id']}  {r['fund_named_by']:<10} hit@1 {int(r['hit@1'])}  "
@@ -277,6 +334,18 @@ def print_report(results: list[dict], summary: dict) -> None:
         print(
             f"  named by {name:<10} n={g['n']}  hit@1 {g['hit@1']}  hit@5 {g['hit@5']}"
         )
+    rr = summary.get("rerank")
+    if rr:
+        print(
+            f"rerank: median {rr['median_seconds']:.3f} s/question, "
+            f"max {rr['max_seconds']:.3f} s, load {rr['load_seconds']:.1f} s, "
+            f"longest pair {rr['max_pair_tokens']}/{rr['model_max_tokens']} tokens, "
+            f"peak memory {rr['peak_rss_mb_before']:.0f} MB before load, "
+            f"{rr['peak_rss_mb_loaded']:.0f} MB after, "
+            f"{rr['peak_rss_mb_end']:.0f} MB at end"
+        )
+        if rr["max_pair_tokens"] > rr["model_max_tokens"]:
+            print("warning: some pairs are longer than the model's limit (truncated)")
 
 
 def main() -> None:
@@ -299,7 +368,14 @@ def main() -> None:
         help="filter on the share classes detected in the question",
     )
     parser.add_argument("--retriever", choices=RETRIEVERS, default="dense")
+    parser.add_argument(
+        "--rerank",
+        action="store_true",
+        help=f"rerank the top {RERANK_DEPTH} chunks with {RERANK_MODEL} (dense only)",
+    )
     args = parser.parse_args()
+    if args.rerank and args.retriever != "dense":
+        parser.error("--rerank works with --retriever dense only")
 
     run_path = RUNS / f"{args.run}.json"
     if run_path.exists():
@@ -327,6 +403,23 @@ def main() -> None:
     if args.retriever != "dense":
         bm25 = build_bm25(texts)
         bm25_matrix = np.vstack([bm25_scores(bm25, q["question"]) for q in questions])
+
+    rerank_fn = None
+    pair_tokens = None
+    if args.rerank:
+        rss_before = peak_rss_mb()
+        start = perf_counter()
+        rerank_fn = load_predict(RERANK_MODEL)
+        rerank_fn([("warm-up", "warm-up")])  # the first call pays one-off set-up costs
+        load_seconds = perf_counter() - start
+        rss_loaded = peak_rss_mb()
+        from transformers import AutoTokenizer
+
+        tokenizer = AutoTokenizer.from_pretrained(RERANK_MODEL)
+
+        def pair_tokens(question: str, text: str) -> int:
+            return len(tokenizer(question, text)["input_ids"])
+
     results = score(
         questions,
         chunks,
@@ -335,11 +428,28 @@ def main() -> None:
         detections,
         args.retriever,
         bm25_matrix,
+        texts=texts,
+        rerank_fn=rerank_fn,
+        pair_tokens_fn=pair_tokens,
     )
     summary = summarise(results)
+    if args.rerank:
+        timed = [r for r in results if r["rerank_seconds"] is not None]
+        seconds = [r["rerank_seconds"] for r in timed]
+        summary["rerank"] = {
+            "questions_reranked": len(timed),
+            "median_seconds": float(np.median(seconds)),
+            "max_seconds": max(seconds),
+            "load_seconds": load_seconds,
+            "max_pair_tokens": max(r["max_pair_tokens"] for r in timed),
+            "model_max_tokens": tokenizer.model_max_length,
+            "peak_rss_mb_before": rss_before,
+            "peak_rss_mb_loaded": rss_loaded,
+            "peak_rss_mb_end": peak_rss_mb(),
+        }
     print(
         f"retriever {args.retriever}, chunker {args.chunker}, "
-        f"header {args.header}, detect {args.detect}, "
+        f"header {args.header}, detect {args.detect}, rerank {args.rerank}, "
         f"splits {'+'.join(splits)}, {len(kids)} KIDs, {len(chunks)} chunks"
     )
     print_report(results, summary)
@@ -373,6 +483,16 @@ def main() -> None:
         config["rrf_k"] = RRF_K
     if args.detect:
         config["aliases_sha256"] = sha256(ALIASES)
+    if args.rerank:
+        config["rerank"] = {
+            "model": RERANK_MODEL,
+            "revision": hf_revision(RERANK_MODEL),
+            "depth": RERANK_DEPTH,
+            "device": RERANK_DEVICE,
+            "input_text": "header and chunk" if args.header else "chunk",
+            "sentence_transformers_version": version("sentence-transformers"),
+            "torch_version": version("torch"),
+        }
     run = {
         "run": args.run,
         "date": datetime.now(UTC).isoformat(timespec="seconds"),
