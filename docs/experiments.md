@@ -660,3 +660,26 @@ Predictions against results: hit@1 25, not 24; median 0.21 s, not 0.10; +340 MB 
 - In task 3, `kid ask` is run on the 30 dev questions with and without `--rerank`, alongside the quote-check fixes.
 - Adopt the reranker only if false refusals go down, no new wrong or wrong-fund answer appears, and `kid ask` does not swap (peak memory with qwen loaded stays under about 7 GB). Otherwise: not in the product; code and the optional group kept, result recorded as above.
 - `BAAI/bge-reranker-v2-m3` (0.6B parameters, about 1.2 GB) not tried: too large next to the generation model on 8 GB, and MiniLM already reached the dev ceiling.
+
+## Step 2: error analysis of the answers by stage (week 5 task 2, Mon 21 Dec 2026)
+
+**Set-up.** `kid ask` (unchanged since `814fd08`; product index `fixed__embeddinggemma__header`, fund filter, top 5 chunks, qwen3.5:4b, citation check rule A) run on all 30 dev questions (26 answerable, 4 unanswerable) by a scratch script calling `cli.main` in file order, so trace line i is question i. Two identical runs the same day (`traces/dev30_baseline_r1.jsonl`, `_r2.jsonl`; `traces/` is ignored by Git). Each failure was tagged with the earliest stage where it went wrong (parsing, chunking, retrieval, reranking, generation, citation, refusal), from a per-question summary of the traces (question, detection, top 5 chunks, kept and dropped citations with reasons, answer, reference).
+
+**Predictions.** dev-001 to 024 unchanged from 16 Dec (6 false refusals): wrong, dev-017 changed (see below). One more false refusal among dev-025 to 030: right (dev-030). One outcome flip between the two same-day runs: wrong (0).
+
+**Outcomes.** False refusals 6 of 26 answerable; false answers 0 of 4; wrong-fund answers 0; the gold fund is in the top 5 chunks on every question (no retrieval failure).
+
+| Stage | Count | Questions | What happened |
+|---|---|---|---|
+| parsing (layout) | 5 false refusals | dev-003, 007, 008, 009, 030 | The quote follows reading order; pdfplumber prints another order: Invesco's two columns interleaved on page 1 (003); pieces of the Pictet entry-cost row (007); a stray "15 EUR" from another column inside the Carmignac performance-fee sentence (008); a cost label and its rate on different lines (009, and both funds of the comparison 030). The fact was right in every case. |
+| citation (cleaned quote) | 1 false refusal | dev-015 | The quote drops the list marker "(2)". |
+| generation (unsupported detail) | 3 right answers with a wrong detail | dev-002, 005, 018 | 002: "a cap of up to 400 EUR" (400 EUR is the cost on the 10,000 EUR example; the only kept quote is "Entry costs Max. 4.00% ..."); 005: a cost breakdown that does not sum to USD 642, with USD 4 in no quote; 018: "All five share classes" (two are in the set). The quote check cannot see these: it checks quotes, not sentences. |
+| retrieval, chunking, wrong fund, false answer | 0 | | |
+
+dev-006 was checked and is not a failure: "entry up to USD 500 and exit up to USD 101" are both kept quotes, and the answer says the total of 627 "includes" them.
+
+**Determinism.** dev-017 was refused on 16 Dec and answered today with the same Ollama version (0.40.21), the same model digest, the same retrieved chunks and the same prompt: the raw reply differed. Two runs today gave 0 differing raw replies out of 30. So within a day the system is reproducible bit for bit; across days something outside the recorded configuration changed (macOS is unchanged at 26.6.2; a candidate is the state left by earlier requests, such as a reused KV cache; not proved). Rule for task 3: every before and after is run on the same day, against a same-day baseline.
+
+**The two largest causes and the fixes to measure in task 3.**
+1. Layout quotes (5 of 6 false refusals): one retry naming the failed quote, only for answers that lost all their citations ("your quote is not in block N; copy one line exactly as printed"); and list markers such as "(2)" removed before matching (unlike a gappy rule, this cannot drop a "not").
+2. Unsupported details (3 answers): a numbers-in-answer check (every number in the answer must appear in a kept quote); catches 002 and 005, not 018 ("five" is a word). What happens when it fails (retry, refusal or flag) is decided in task 3.
