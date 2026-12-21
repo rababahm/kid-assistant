@@ -33,3 +33,6 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.5",
 ]
+rerank = [
+    "sentence-transformers>=6.3.0",
+]
