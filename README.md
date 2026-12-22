@@ -258,9 +258,10 @@ hash of each file like the others. On 21 December 2026, 11 of the 24 KIDs needed
 
 If the script reports `CHANGED`, the provider has published a new version of that KID; results
 on it may differ from the reported runs. On 21 December 2026 this happened to the iShares MSCI
-World KID (English and French), a development KID: its URL now returns a new version. The
-results here use the version recorded in the manifest, so a new clone does not reproduce them
-exactly for that fund until the manifest is updated.
+World KID (English and French), a development KID. Comparing the extracted text of the two
+versions showed one change, the date of the document (3 September to 15 December 2026). The
+manifest and the gold label were updated on 22 December 2026; runs made before that day used the
+earlier version.
 
 ## Reproducing the results
 
