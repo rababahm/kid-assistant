@@ -23,6 +23,34 @@ One JSON object per line.
 
 Current dev counts: 9 descriptive, 7 single_fact, 5 disambiguation, 4 table, 1 comparison, 4 unanswerable. The fund is named by name 12 times, by short name 7, by ISIN 5, and not at all 6 times. 26 answerable, 4 unanswerable.
 
+## Quotas
+
+Fixed on 22 December 2026, before any test question was written. The set has 77 questions, 15 of them unanswerable.
+
+| Type | Dev | Test | Total |
+|---|---|---|---|
+| `single_fact` | 7 | 12 | 19 |
+| `table` | 4 | 10 | 14 |
+| `descriptive` | 9 | 6 | 15 |
+| `disambiguation` | 5 | 3 | 8 |
+| `comparison` | 1 | 5 | 6 |
+| `unanswerable` | 6 | 9 | 15 |
+| **Total** | **32** | **45** | **77** |
+
+| Kind of unanswerable question | Dev | Test | Total |
+|---|---|---|---|
+| Fact no KID states | 2 | 4 | 6 |
+| Fund not in the set | 2 | 2 | 4 |
+| Request for advice | 1 | 2 | 3 |
+| False premise | 1 | 1 | 2 |
+
+The dev set has 30 questions so far; the two missing ones are unanswerable (a second fund not in the set, and a false premise). The test set has more table and comparison questions than the dev set, which has few of them.
+
+Rules for the test questions:
+- They are written from the PDFs of the 12 test KIDs only. No model and no retriever is run on them before the freeze, `kid search` included, because the product index holds the test KIDs.
+- Every test KID is the subject of at least two questions.
+- The ways of naming the fund are mixed: ISIN, full name, short name, and no name.
+
 ## Evidence rule
 
 `evidence` lists every page from which a reader could answer correctly, even when the wording differs from the question. This is broader than the extraction gold in `gold/`, which records exact quotes. Example: dev-001 includes page 1 ("investment horizon of 1 month") as well as the holding-period pages.
@@ -48,7 +76,7 @@ Four kinds in the dev set:
 3. A fund not in the set (dev-023).
 4. A request for advice (dev-024).
 
-Week 6 adds a fifth kind, a false premise, and two more unanswerable dev questions (the plan's quota is 6).
+A fifth kind, the false premise, is added in week 6 (see Quotas).
 
 ## Disclosure
 
